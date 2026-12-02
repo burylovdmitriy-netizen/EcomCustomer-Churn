@@ -1,0 +1,53 @@
+# ---------------------------------------------------------------------------
+# Retail Churn Radar — зависимости проекта.
+# Python 3.12. Точные версии фиксируются в deployment/model_environment.txt
+# командой `pip freeze > deployment/model_environment.txt` (Блок 3.3).
+# Установка:  pip install -r requirements.txt
+# ---------------------------------------------------------------------------
+
+# --- данные и БД ---
+pandas>=2.2,<3
+numpy>=1.26,<3
+pyarrow>=16,<20
+SQLAlchemy>=2.0,<3
+psycopg[binary]>=3.2,<4
+python-dotenv>=1.0,<2
+pydantic>=2.8,<3
+pydantic-settings>=2.4,<3
+
+# --- машинное обучение ---
+scikit-learn>=1.5,<2
+lightgbm>=4.4,<5
+xgboost>=2.1,<4
+catboost>=1.2,<2
+optuna>=4.0,<5
+shap>=0.46,<1
+joblib>=1.4,<2
+
+# --- API ---
+fastapi>=0.115,<1
+uvicorn[standard]>=0.32,<1
+httpx>=0.27,<1
+prometheus-fastapi-instrumentator>=7.0,<8
+
+# --- стриминг и online-хранилище ---
+confluent-kafka>=2.5,<3
+redis>=5.0,<7
+
+# --- веб-скрапинг ---
+requests>=2.32,<3
+beautifulsoup4>=4.12,<5
+lxml>=5.2,<7
+
+# --- качество кода и тесты ---
+pytest>=8.2,<9
+pytest-cov>=5.0,<7
+pytest-asyncio>=0.24,<1
+ruff>=0.6,<1
+locust>=2.29,<3
+
+# --- ноутбуки и визуализация ---
+jupyterlab>=4.2,<5
+ipykernel>=6.29,<7
+matplotlib>=3.9,<4
+seaborn>=0.13,<1
