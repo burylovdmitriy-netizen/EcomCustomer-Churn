@@ -1,7 +1,9 @@
 # 02. Архитектура решения (Блок 1.2)
 
 > Артефакт блока 1.2 «Проектирование архитектуры решения» (5 баллов).
-> Диаграмма для отчёта: `docs/Архитектура.png` (экспорт этой же схемы из Mermaid).
+> Диаграммы для отчёта (генерируются `python -m scripts.render_diagrams`):
+> `docs/architecture.png` — компоненты по контурам (batch / online / streaming),
+> `docs/logic_flow.png` — логика обработки (batch → streaming → online).
 
 ### Резервная ASCII-версия (для вставки в PDF без Mermaid)
 
