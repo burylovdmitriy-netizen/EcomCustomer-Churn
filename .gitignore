@@ -24,6 +24,9 @@ data/samples/*
 !data/samples/.gitkeep
 data/scraped/*
 !data/scraped/.gitkeep
+data/*.db
+data/*.db-shm
+data/*.db-wal
 
 # --- Артефакты моделей и отчёты ---
 models/*

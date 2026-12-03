@@ -5,23 +5,27 @@
 
 ```
 src/
-├── config.py              # Settings (pydantic-settings), dsn, пути
+├── config.py              # Settings (pydantic-settings), DSN, пути, пороги
 ├── logging_conf.py        # JSON-логи, request_id
-├── db.py                  # пул psycopg, helpers execute/executemany/copy
+├── db.py                  # SQLAlchemy-движок (PostgreSQL | SQLite), read/write, audit
 ├── data/
-│   ├── load_raw.py        # CSV -> raw.invoices (COPY) + audit.load_runs
+│   ├── load_raw.py        # CSV/XLSX -> raw.invoices + audit.load_runs
 │   ├── etl.py             # CLI: --step clean|features|enriched|all
 │   └── validate.py        # data quality checks (docs/04, раздел 7)
+├── features/
+│   └── snapshot.py        # point-in-time снапшот, метки, витрина, производные признаки
 ├── models/
-│   ├── datasets.py        # чтение features.ml_training_set, сплиттеры
-│   ├── train.py           # обучение + Optuna + реестр ml.model_versions
-│   ├── evaluate.py        # метрики на out-of-time + SHAP + артефакты
-│   └── registry.py        # активная версия модели, запись метрик
+│   ├── datasets.py        # чтение features.ml_training_set, сплит по датам, winsorize
+│   ├── train.py           # кандидаты, time-based валидация, порог, реестр
+│   ├── evaluate.py        # метрики, подбор порога, PR-кривая, отчёты
+│   ├── explain.py         # топ-K вкладов признаков (SHAP/coef)
+│   ├── predict.py         # ChurnModel: единая точка скоринга для API и стриминга
+│   └── registry.py        # активная версия модели, артефакты joblib
 ├── feature_store/
-│   ├── materialize.py     # Postgres -> Redis (HSET/EXPIRE, pipeline)
-│   └── online.py          # get_online_features, get_features_batch
+│   ├── materialize.py     # offline -> online (Redis или файловый кэш)
+│   └── online.py          # get_online_features: redis -> cache -> db
 └── scraping/
-    ├── catalog_scraper.py # сбор каталога -> data/scraped/*.csv
+    ├── catalog_scraper.py # сбор каталога -> data/scraped/*.csv (этап enriched)
     └── category_mapper.py # TF-IDF маппинг StockCode -> категория -> enriched.*
 ```
 

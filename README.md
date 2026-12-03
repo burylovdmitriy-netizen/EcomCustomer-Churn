@@ -121,15 +121,46 @@ final project/
 | 1.1 Требования | 5 | ✅ `docs/01_business_requirements.md` |
 | 1.2 Архитектура | 5 | ✅ `docs/02_architecture.md` + PNG `docs/architecture.png`, `docs/logic_flow.png` (генератор `scripts/render_diagrams.py`, см. §8) |
 | 1.3 Эксперименты и A/B | 5 | ✅ `docs/03_experiments_plan.md` |
-| 2.1 Загрузка + EDA + очистка | 10 | 🟡 SQL-слои готовы; загрузка и EDA — runbook, шаги 4–6 |
-| 2.2 Слои данных | 10 | ✅ DDL и функции: `sql/schema.sql`, `sql/layers.sql` |
-| 3.1–3.3 ML | 25 | ⬜ ноутбуки 01–04 по плану `docs/03_experiments_plan.md` |
-| 4.1 Feature Store | 7 | 🟡 offline готов (Postgres), online (Redis) — runbook, шаг 10 |
-| 4.2 Kafka | 8 | 🟡 инфраструктура готова, producer/consumer — runbook, шаг 12 |
-| 5.1 FastAPI | 7 | ⬜ runbook, шаг 11 |
-| 5.2 Docker Compose | 8 | 🟡 инфраструктура готова, сервисы приложения — шаг 13 |
-| 6.1 Тесты ≥ 60 % | 5 | ⬜ runbook, шаг 14 |
-| 6.2 Документация и Git | 5 | 🟡 README и docs готовы, коммиты — шаг 2 и 15 |
+| 2.1 Загрузка + EDA + очистка | 10 | 🟡 конвейер `raw → cleaned → features` работает на реальных данных (541 909 строк), EDA-ноутбук — следующий шаг |
+| 2.2 Слои данных | 10 | ✅ DDL и функции: `sql/schema.sql`, `sql/layers.sql`, pandas-эквиваленты в `src/features/snapshot.py` |
+| 3.1–3.3 ML | 25 | 🟡 модель обучена и версионирована (`logreg`, PR-AUC 0.644 на out-of-time 2011-09-01), ноутбуки 01–04 — следующий шаг |
+| 4.1 Feature Store | 7 | ✅ offline (Postgres/SQLite) + online (Redis/файловый кэш), материализация, top-фичи в ответе API |
+| 4.2 Kafka | 8 | 🟡 инфраструктура готова, producer/consumer — `streaming/` (см. `docs/07_local_mode.md`) |
+| 5.1 FastAPI | 7 | ✅ `/health`, `/model`, `/features/{id}`, `/predict`, `/predict/batch`, `/predictions/recent`, `/metrics` |
+| 5.2 Docker Compose | 8 | 🟡 инфраструктура готова, `api/Dockerfile` и `deployment/docker-compose.app.yml` — следующий шаг |
+| 6.1 Тесты | 5 | ✅ 40 тестов зелёные, покрытие 72 % (порог 60 % в `pyproject.toml`), включая сквозной тест локального пайплайна |
+| 6.2 Документация и Git | 5 | 🟡 README, `docs/01–07` готовы, коммиты по этапам |
 
-Следующий шаг: `docs/05_runbook.md`, «Этап 1 — окружение».
+## 7. Локальный режим без Docker (проверенный сценарий)
+
+Docker на машине не установлен, поэтому весь пайплайн прогнан в локальном режиме:
+SQLite `data/local.db` + файловый кэш `data/processed/feature_cache.json`,
+тот же код и те же контракты API (подробности — `docs/07_local_mode.md`).
+
+```powershell
+python -m src.data.load_raw
+python -m src.data.etl --step clean
+python -m src.data.etl --step features --skip-validate
+python -m src.models.train
+python -m src.feature_store.materialize --observation-date 2011-09-01
+python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+python -m scripts.demo            # smoke-демонстрация + reports/demo_report.json
+```
+
+Полученные результаты (модель `logreg_20261203T0834`, out-of-time снапшот `2011-09-01`):
+
+| Метрика | Значение |
+|---|---|
+| PR-AUC / ROC-AUC | 0.644 / 0.746 |
+| Precision / Recall при пороге 0.6033 | 0.643 / 0.590 |
+| Lift@10 % | 1.58 |
+| Latency `/predict` (60 последовательных запросов) | p50 35 мс, p95 80 мс, max 158 мс (цель p95 < 100 мс — выполнена) |
+| Батч `/predict/batch` (18 клиентов) | 49.5 мс, 2.75 мс/клиент (векторные преобразования вместо построчного цикла) |
+
+Полный отчёт демонстрации: `reports/demo_report.json` (health, метрики модели,
+предсказания с объяснениями, SLA-замер, журнал `ml.predictions`).
+
+Следующий шаг: `docs/05_runbook.md`, «Этап 12 — Kafka producer/consumer»,
+`api/Dockerfile` + `deployment/docker-compose.app.yml` (когда появится Docker Desktop).
+
 
