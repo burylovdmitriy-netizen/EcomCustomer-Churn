@@ -92,8 +92,8 @@ final project/
 ├── deployment/                    # Dockerfile, docker-compose.app.yml, версии окружения модели
 ├── models/                        # артефакты моделей (не коммитятся)
 ├── reports/                       # метрики, графики, отчёты экспериментов
-├── scripts/                       # init_db.ps1, download_data.ps1
-└── docs/                          # проектная документация
+├── scripts/                       # init_db.ps1, download_data.ps1, render_diagrams.py
+└── docs/                          # проектная документация + architecture.png, logic_flow.png
 ```
 
 ## 4. Документация
@@ -119,7 +119,7 @@ final project/
 | Блок | Баллы | Статус |
 |---|---|---|
 | 1.1 Требования | 5 | ✅ `docs/01_business_requirements.md` |
-| 1.2 Архитектура | 5 | ✅ `docs/02_architecture.md` (+ экспорт `architecture.png`, см. §8 документа) |
+| 1.2 Архитектура | 5 | ✅ `docs/02_architecture.md` + PNG `docs/architecture.png`, `docs/logic_flow.png` (генератор `scripts/render_diagrams.py`, см. §8) |
 | 1.3 Эксперименты и A/B | 5 | ✅ `docs/03_experiments_plan.md` |
 | 2.1 Загрузка + EDA + очистка | 10 | 🟡 SQL-слои готовы; загрузка и EDA — runbook, шаги 4–6 |
 | 2.2 Слои данных | 10 | ✅ DDL и функции: `sql/schema.sql`, `sql/layers.sql` |
