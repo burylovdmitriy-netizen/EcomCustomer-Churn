@@ -778,6 +778,7 @@ pytest -q --cov=src --cov=api --cov=streaming --cov-report=html
 | API отвечает 503 | нет фич по клиенту и БД недоступна | проверить `materialize`, `docker compose ps` |
 | `pytest: no tests ran` | неверный `testpaths`/пустой `tests/` | создать файлы тестов, `pytest tests -v` |
 | Медленный первый ответ API | ленивая загрузка модели | грузить модель в `lifespan` (уже в требованиях) |
+| `idle in transaction` в `pg_stat_activity` | кто-то открыл транзакцию и держит её (обычно `psql` без `-c`, `BEGIN` руками или pandas-сессия без `commit`) | в нашем коде все записи идут через `engine.begin()` (коммит автоматически); проверять `SELECT pid, state, query FROM pg_stat_activity WHERE state LIKE 'idle in transaction%'`, закрывать такие сессии `pg_terminate_backend(pid)` |
 
 ## Этап 17. Порядок работы (рекомендуемый график)
 

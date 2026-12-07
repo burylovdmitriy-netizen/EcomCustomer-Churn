@@ -6,11 +6,25 @@
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import pandas as pd
 import pytest
-from src.db import is_sqlite, read_table, write_df
+from sqlalchemy import text
+from src.db import get_engine, is_sqlite, read_table, table, write_df
 
 pytestmark = pytest.mark.skipif(not is_sqlite(), reason="проверяем локальный режим (SQLite)")
+
+PROBE_TABLES = ("write_probe", "write_probe_append")
+
+
+@pytest.fixture(autouse=True)
+def _drop_probe_tables() -> Iterator[None]:
+    """Убирает служебные таблицы: тест не должен оставлять мусор в БД."""
+    yield
+    with get_engine().begin() as conn:
+        for name in PROBE_TABLES:
+            conn.execute(text(f"DROP TABLE IF EXISTS {table('cleaned', name)}"))
 
 
 def _frame(rows: int) -> pd.DataFrame:
