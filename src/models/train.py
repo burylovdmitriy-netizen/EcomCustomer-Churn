@@ -182,19 +182,39 @@ def train_and_register(
     обучаем на более ранних снапшотах, валидируем на самом свежем, который
     всё ещё раньше теста. Это честнее случайной кросс-валидации: модель
     проверяется на будущем, а не на «соседних» строках.
+
+    `train_date` — верхняя граница обучающей истории (включительно), `test_date` —
+    out-of-time срез. По умолчанию `test_date` берётся из `OBSERVATION_DATE_TEST`,
+    а `train_date` не ограничивает историю (используются все срезы раньше теста).
     """
     frame = ds.load_training_set()
     test_date = test_date or settings.observation_date_test.isoformat()
-    train_dates = sorted(frame.loc[frame["observation_date"] < test_date, "observation_date"].unique())
+    test_frame = frame[frame["observation_date"] == test_date]
+    if test_frame.empty:
+        dates = sorted(frame["observation_date"].unique())
+        raise RuntimeError(
+            f"В витрине нет тестовой даты {test_date}; есть: {dates}. "
+            "Выполните python -m src.data.etl --step features"
+        )
+    # `train_date` — верхняя граница обучающей истории (включительно): срезы
+    # позже неё не участвуют ни в fit, ни в валидации, тест берётся отдельно.
+    train_frame = frame[frame["observation_date"] < test_date]
+    if train_date:
+        train_frame = train_frame[train_frame["observation_date"] <= train_date]
+        if train_frame.empty:
+            dates = sorted(frame["observation_date"].unique())
+            raise RuntimeError(
+                f"Нет обучающих снапшотов до {train_date}; есть: {dates}"
+            )
+    train_dates = sorted(train_frame["observation_date"].unique())
     if len(train_dates) < 2:
         raise RuntimeError(
             "Нужно минимум две обучающие даты для time-based валидации; "
             f"есть: {train_dates}. Выполните python -m src.data.etl --step features"
         )
     val_date = str(train_dates[-1])
-    fit_frame = frame[frame["observation_date"] < val_date]
-    val_frame = frame[frame["observation_date"] == val_date]
-    test_frame = frame[frame["observation_date"] == test_date]
+    fit_frame = train_frame[train_frame["observation_date"] < val_date]
+    val_frame = train_frame[train_frame["observation_date"] == val_date]
 
     columns = ds.feature_columns(frame)
     fit_ds = ds.to_dataset(fit_frame, columns)
@@ -244,7 +264,7 @@ def train_and_register(
     threshold = float(scores[best_name]["val_threshold"])
 
     # финальная модель учится на ВСЕХ обучающих датах (fit + validation), тест не участвует
-    train_ds = ds.to_dataset(frame[frame["observation_date"] < test_date], columns)
+    train_ds = ds.to_dataset(train_frame, columns)
     _, train_ds = ds.winsorize(fit_ds, train_ds)
     best_pipeline = clone(candidates[best_name]).fit(train_ds.X, train_ds.y)
 
@@ -271,6 +291,9 @@ def train_and_register(
     }
     artifact = registry.save_artifact(version, payload)
     if register:
+        # В реестре колонка `observation_date_train` объявлена как date, поэтому
+        # пишем самый ранний обучающий срез; полный диапазон остаётся в артефакте
+        # (`payload["observation_date_train"]`) и в отчёте метрик.
         registry.register(
             version=version,
             algorithm=best_name,
@@ -279,7 +302,7 @@ def train_and_register(
             threshold=threshold,
             artifact=str(artifact),
             feature_list=train_ds.features,
-            observation_date_train=f"{train_dates[0]}..{val_date}",
+            observation_date_train=str(train_dates[0]),
             observation_date_test=test_date,
         )
         registry.activate(version)

@@ -69,8 +69,14 @@ def register(
     feature_list: list[str],
     observation_date_train: str | None = None,
     observation_date_test: str | None = None,
+    trained_at: str | None = None,
 ) -> None:
-    """Пишет/обновляет запись о версии (идемпотентно по model_version)."""
+    """Пишет/обновляет запись о версии (идемпотентно по model_version).
+
+    `trained_at` берётся из артефакта, если передан; иначе при вставке — текущее
+    время. При повторной синхронизации уже известной версии время обучения не
+    подменяется на «сейчас» (иначе история версий теряет порядок).
+    """
     ensure_schema()
     exists = fetch_one(
         f"SELECT model_version FROM {table('ml', 'model_versions')} WHERE model_version = :v",
@@ -79,7 +85,6 @@ def register(
     values = {
         "model_version": version,
         "algorithm": algorithm,
-        "trained_at": utcnow_iso(),
         "observation_date_train": observation_date_train,
         "observation_date_test": observation_date_test,
         "hyperparams": json.dumps(hyperparams, ensure_ascii=False, default=str),
@@ -88,6 +93,8 @@ def register(
         "artifact_path": artifact,
         "feature_list": json.dumps(feature_list, ensure_ascii=False),
     }
+    if trained_at or not exists:
+        values["trained_at"] = trained_at or utcnow_iso()
     columns = ", ".join(values)
     placeholders = ", ".join(
         f"{json_expr(':' + key)}" if key in {"hyperparams", "metrics", "feature_list"} else f":{key}"

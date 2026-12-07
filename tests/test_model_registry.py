@@ -71,6 +71,26 @@ def test_register_is_idempotent() -> None:
     assert rows["metrics"].iloc[0]["pr_auc"] == pytest.approx(0.71)
 
 
+def test_register_keeps_trained_at_on_resync() -> None:
+    """Повторная синхронизация не подменяет время обучения на «сейчас»."""
+    common = {
+        "algorithm": "logreg",
+        "hyperparams": {},
+        "feature_list": ["recency_days"],
+        "artifact": "v5.joblib",
+        "threshold": 0.5,
+    }
+    registry.register(
+        "v5", metrics={"pr_auc": 0.5}, trained_at="2011-06-01T10:00:00+00:00", **common
+    )
+    registry.register("v5", metrics={"pr_auc": 0.51}, **common)
+
+    frame = registry.list_versions()
+    row = frame.loc[frame["model_version"] == "v5"].iloc[0]
+    assert str(row["trained_at"]).startswith("2011-06-01")
+    assert row["metrics"]["pr_auc"] == pytest.approx(0.51)
+
+
 def test_activate_unknown_version_raises() -> None:
     with pytest.raises(KeyError):
         registry.activate("never_registered")
