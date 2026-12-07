@@ -59,7 +59,8 @@ docker exec -it churn-postgres psql -U churn -d churn -c "\dn"
 
 Ожидаемый вывод: схемы `raw`, `cleaned`, `features`, `enriched`, `ml`, `audit`.
 
-Адреса: Kafka UI — <http://localhost:8080>, PostgreSQL — `localhost:5432`,
+Адреса: Kafka UI — <http://localhost:8080>, PostgreSQL — `localhost:5433`
+(порт 5433, чтобы не конфликтовать с локальным сервером; внутри compose — 5432),
 Redis — `localhost:6379`, Kafka bootstrap с хоста — `localhost:9094`.
 
 ## 3. Структура проекта
@@ -123,19 +124,70 @@ final project/
 | 1.3 Эксперименты и A/B | 5 | ✅ `docs/03_experiments_plan.md` |
 | 2.1 Загрузка + EDA + очистка | 10 | 🟡 конвейер `raw → cleaned → features` работает на реальных данных (541 909 строк), EDA-ноутбук — следующий шаг |
 | 2.2 Слои данных | 10 | ✅ DDL и функции: `sql/schema.sql`, `sql/layers.sql`, pandas-эквиваленты в `src/features/snapshot.py` |
-| 3.1–3.3 ML | 25 | 🟡 модель обучена и версионирована (`logreg`, PR-AUC 0.644 на out-of-time 2011-09-01), ноутбуки 01–04 — следующий шаг |
+| 3.1–3.3 ML | 25 | 🟡 модель обучена и версионирована (`logreg`, PR-AUC 0.644 на out-of-time 2011-09-01; time-based валидация по 7 срезам), ноутбуки 01–04 — следующий шаг |
 | 4.1 Feature Store | 7 | ✅ offline (Postgres/SQLite) + online (Redis/файловый кэш), материализация, top-фичи в ответе API |
-| 4.2 Kafka | 8 | 🟡 инфраструктура готова, producer/consumer — `streaming/` (см. `docs/07_local_mode.md`) |
+| 4.2 Kafka | 8 | ✅ `streaming/` producer/consumer + DLQ + дедуп по `event_id`; e2e в Docker: 5 000 событий → 238 клиентов в `customer_realtime`, повторный прогон → 0 новых применений, `LAG = 0` |
 | 5.1 FastAPI | 7 | ✅ `/health`, `/model`, `/features/{id}`, `/predict`, `/predict/batch`, `/predictions/recent`, `/metrics` |
-| 5.2 Docker Compose | 8 | 🟡 инфраструктура готова, `api/Dockerfile` и `deployment/docker-compose.app.yml` — следующий шаг |
-| 6.1 Тесты | 5 | ✅ 40 тестов зелёные, покрытие 72 % (порог 60 % в `pyproject.toml`), включая сквозной тест локального пайплайна |
+| 5.2 Docker Compose | 8 | ✅ `api/Dockerfile`, `deployment/docker-compose.app.yml` (api, registry, materialize, kafka-init, producer, consumer) |
+| 6.1 Тесты | 5 | ✅ 54 теста зелёные, 3 пропущено (parity с Redis), покрытие 73.5 % (порог 60 % в `pyproject.toml`), включая сквозной тест локального пайплайна и тесты очистки online-хранилища |
 | 6.2 Документация и Git | 5 | 🟡 README, `docs/01–07` готовы, коммиты по этапам |
 
-## 7. Локальный режим без Docker (проверенный сценарий)
+## 7. Проверка на своих данных: полный стек в Docker
 
-Docker на машине не установлен, поэтому весь пайплайн прогнан в локальном режиме:
-SQLite `data/local.db` + файловый кэш `data/processed/feature_cache.json`,
-тот же код и те же контракты API (подробности — `docs/07_local_mode.md`).
+Сценарий прогнан целиком на одной машине (Docker Desktop под Windows): инфраструктура,
+API и стриминг — в контейнерах, обучение — на хосте. Фактические числа ниже получены
+на реальном датасете, а не из ноутбуков.
+
+```powershell
+# 1. Инфраструктура + схема и SQL-функции (идемпотентно)
+docker compose up -d
+.\scripts\init_db.ps1
+
+# 2. Данные: raw -> cleaned -> features -> проверки качества
+python -m src.data.load_raw
+python -m src.data.etl --step clean
+python -m src.data.etl --step features
+python -m src.data.validate
+
+# 3. Обучение: кандидаты lgbm/logreg/hgb, out-of-time тест 2011-09-01
+python -m src.models.train
+
+# 4. Online-фичи и приложение: materialize -> registry -> api
+docker compose -f docker-compose.yml -f deployment/docker-compose.app.yml `
+    --profile jobs run --rm materialize
+docker compose -f docker-compose.yml -f deployment/docker-compose.app.yml up -d --build
+
+# 5. Скоринг
+curl.exe -s http://localhost:8000/health
+curl.exe -s -X POST http://localhost:8000/predict `
+    -H "Content-Type: application/json" --data-binary "@predict.json"   # {"customer_id": 17850}
+```
+
+| Шаг | Фактический результат |
+|---|---|
+| `raw → cleaned` | 541 909 строк сырья → 390 857 счетов, 8 872 возврата, 4 334 клиента |
+| `features` | 7 дат наблюдения (2011-03-01 … 2011-09-01), снапшот/метки/training — по 18 266 строк |
+| churn rate по датам | 0.433 / 0.456 / 0.465 / 0.506 / 0.508 / 0.442 / 0.439 |
+| `validate` | 16/16 проверок пройдено, отчёт `reports/dq_report.json` |
+| Модель | `logreg_20261207T0819`: PR-AUC 0.6444, ROC-AUC 0.7457, precision 0.643 / recall 0.590 при пороге 0.6033, lift@10 % 1.583 |
+| Реестр | `ml.model_versions`: активная версия ровно одна, `trained_at` — реальное время обучения версии |
+| Online store | 3 314 ключей `fs:cust:*` на дату 2011-09-01, TTL 30 дней; материализация удалила 24 ключа прошлых дат |
+| API | клиент 17850 → вероятность 0.667211 (`high`), 60 мс на первый запрос; `/predict/batch` — 3 клиента за 63 мс |
+| Kafka | producer 5 000 событий (3 764 msg/s), consumer: 3 000 применено + 2 000 дублей отсеяно, повторный прогон — 0 событий, `LAG = 0` по всем партициям |
+| Тесты | `ruff` без замечаний, `pytest` — 54 теста зелёные (3 пропущено), покрытие 73.5 % |
+
+Адреса после запуска: API — <http://localhost:8000/docs>, Kafka UI — <http://localhost:8080>,
+Postgres — `localhost:5433`, Redis — `localhost:6379`.
+
+Версии библиотек, на которых обучены артефакты в `models/`, зафиксированы в
+`deployment/model_environment.txt`, а версия `scikit-learn` в образе API совпадает с ней
+(`deployment/requirements-api.txt`) — иначе при загрузке модели появляется
+`InconsistentVersionWarning` и предсказания могут разойтись с хостом.
+
+## 8. Локальный режим без Docker (проверенный сценарий)
+
+Тот же код работает без Docker: SQLite `data/local.db` + файловый кэш
+`data/processed/feature_cache.json`, те же контракты API (подробности — `docs/07_local_mode.md`).
 
 ```powershell
 python -m src.data.load_raw
@@ -160,7 +212,6 @@ python -m scripts.demo            # smoke-демонстрация + reports/dem
 Полный отчёт демонстрации: `reports/demo_report.json` (health, метрики модели,
 предсказания с объяснениями, SLA-замер, журнал `ml.predictions`).
 
-Следующий шаг: `docs/05_runbook.md`, «Этап 12 — Kafka producer/consumer»,
-`api/Dockerfile` + `deployment/docker-compose.app.yml` (когда появится Docker Desktop).
+Docker-путь (registry, API в контейнере, Kafka-стриминг) проверен отдельно — см. §7.
 
 

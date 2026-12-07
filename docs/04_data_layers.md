@@ -143,11 +143,16 @@
 
 ### 5.2 Online (Redis)
 - Ключ: `fs:cust:{customer_id}` (hash), TTL `REDIS_TTL_SECONDS` (30 дней).
-- Поля: все числовые признаки + `observation_date`, `model_version`, `materialized_at`.
+- Поля: все числовые признаки + `observation_date`, `materialized_at`.
 - Материализация: `python -m src.feature_store.materialize --observation-date 2011-09-01`
   (`HSET` + `EXPIRE` батчами по 1 000 через pipeline), идемпотентно.
+- В online-хранилище активна ровно одна дата наблюдения: при материализации ключи,
+  у которых `observation_date` отличается от целевой, удаляются (`purge_other_dates`,
+  в отчёте — `purged_keys`). Хэши consumer'а без `observation_date` (только `rt_*`) не трогаются.
 - Чтение: `src/feature_store/online.py::get_online_features(customer_id)`; при промахе — fallback
-  на `features.fn_get_online_payload(customer_id)` из Postgres с записью обратно в Redis.
+  на файловый кэш (локальный режим) или `features.customer_snapshot` из Postgres (последняя дата).
+- Хэш, в котором есть только `rt_*`-поля (зеркало consumer'а, записанное до материализации),
+  готовым не считается: чтение уходит в кэш/БД, иначе модель получила бы нули вместо профиля.
 - **Feature parity test** (`tests/test_feature_parity.py`): 200 случайных клиентов сравниваются
   offline vs online, допуск `1e-6`. Без этого в проде возникает train/serve skew.
 

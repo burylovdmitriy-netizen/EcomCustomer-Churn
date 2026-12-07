@@ -53,8 +53,19 @@ python -m scripts.demo
 | `src.data.etl --step clean` | делит на продажи/возвраты, дедуп по `row_hash`, справочник клиентов | `cleaned.invoices`, `cleaned.returns`, `cleaned.customers` | stage `etl.clean` + счетчики отбраковки |
 | `src.data.etl --step features` | point-in-time снапшоты (бэкфилл каждые 30 дней) + метки + витрина | `features.customer_snapshot/labels/ml_training_set` | stage `features.*` |
 | `src.models.train` | кандидаты, валидация на последней обучающей дате, порог, тест на 2011-09-01 | `models/*.joblib`, `ml.model_versions`, `reports/*` | — |
-| `src.feature_store.materialize` | снапшот → Redis/файловый кэш | `features.customer_realtime` (в Docker), кэш | stage `feature_store.materialize` |
+| `src.feature_store.materialize` | снапшот → online-хранилище (Redis `fs:cust:{id}` с TTL либо файловый кэш) | Redis / `data/processed/feature_cache.json` | stage `feature_store.materialize` |
+| `streaming.consumer` (Docker) | Kafka → realtime-агрегаты: дедуп по `event_id`, upsert, зеркало в Redis `rt_*` | `features.customer_realtime`, `features.processed_events`, Redis | JSON-логи с `event_id` |
 | `api.main` | FastAPI: `/predict`, `/predict/batch`, `/metrics` | `ml.predictions` | JSON-логи с `request_id` |
+
+`load_raw`, `etl --step clean` и `etl --step features` пишут слои в режиме
+`write_df(..., if_exists="truncate")`: в PostgreSQL это `TRUNCATE` + `INSERT` в таблицу,
+созданную `sql/schema.sql`, поэтому сохраняются `bigserial` (`raw_id`, `invoice_id`,
+`return_id`), `CHECK`, `UNIQUE (row_hash)`, PK и индексы. В SQLite DDL нет — таблицу
+создаёт pandas, режим автоматически деградирует до `replace`.
+
+Витрина `features.ml_training_set` в PostgreSQL — `VIEW` (`sql/schema.sql`), поэтому
+стадия `features` в неё не пишет (pandas смог бы только уронить view): она считает строки
+и отдаёт `target: "view"`. В SQLite витрины нет — создаётся таблица.
 
 ## 4. Проверка работоспособности
 
@@ -96,14 +107,40 @@ curl -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json" ^
 Данные витрины: 7 дат наблюдения (2011-03-01 … 2011-09-01), 1 680 → 3 314 клиентов,
 доля оттока 0.433 … 0.508.
 
-## 5. Тесты
+## 5. Стриминг без Kafka (файловая шина)
+
+Логика producer/consumer та же, что в Docker: меняется только транспорт —
+`streaming/local_bus.py` (журнал `data/processed/local_bus/<topic>.jsonl` + файл
+оффсета `<group>.<topic>.offset.json`, семантика at-least-once).
+
+```powershell
+python -m streaming.producer --limit 500 --local          # события в журнал
+python -m streaming.consumer --local --max-messages 500    # применить их
+python -m streaming.consumer --local                       # повторный прогон: всё в duplicates
+```
+
+Что проверяется в этом режиме:
+
+- `event_id` детерминирован → повторная публикация тех же строк даёт `duplicates = 500`
+  и не меняет `features.customer_realtime` (NFR-4);
+- окна 7/30/90 дней считаются на дату события (`occurred_at`), поэтому агрегаты
+  ненулевые и совпадают с offline-снапшотом на ту же дату; срез можно зафиксировать
+  флагом `--as-of 2011-12-10`;
+- битое сообщение (невалидный JSON) уезжает в `retail.invoices.dlq` журнала, а цикл
+  продолжает работу.
+
+Сбросить журнал перед демонстрацией:
+`Remove-Item data\processed\local_bus\* -Force` (или `LocalBus().reset()`).
+
+## 6. Тесты
 
 ```powershell
 python -m pytest -q --no-cov          # быстрый прогон (локальный режим)
 python -m pytest -q                   # с покрытием (порог 60 % из pyproject.toml)
 ```
 
-Факт: **40 тестов зелёные, покрытие 72 %**. Сквозной тест
+Факт: **54 теста зелёные, 3 пропущено, покрытие 73.5 %** (пропускаются parity-тесты:
+в тестовой SQLite нет витрины `features.customer_snapshot`). Сквозной тест
 `tests/test_local_pipeline.py` (маркер `slow`) прогоняет на синтетическом CSV весь
 путь `raw → cleaned → features → validate → materialize → online` и проверяет
 parity offline/online на допуск `1e-6` — это локальный аналог
@@ -112,7 +149,7 @@ parity offline/online на допуск `1e-6` — это локальный а�
 Тесты используют временную SQLite (`tests/conftest.py` подставляет
 `DATABASE_URL`), поэтому рабочую `data/local.db` не портят.
 
-## 6. Ограничения локального режима (обязательно указать в отчёте)
+## 7. Ограничения локального режима (обязательно указать в отчёте)
 
 1. **Нет настоящего Redis** — TTL, HSET, pipeline и конкурентный доступ не
    проверяются; вместо них файловый кэш. Парити-тест (`tests/test_feature_parity.py`)
@@ -121,9 +158,12 @@ parity offline/online на допуск `1e-6` — это локальный а�
    не воспроизводятся; логика consumer'а проверяется на файловом журнале.
 3. **SQLite не PostgreSQL** — нет `jsonb`-индексов, оконных функций в SQL-функциях
    `features.fn_*` (математика перенесена в pandas) и параллельной записи.
+   Таблицы слоёв создаёт pandas, поэтому surrogate-ключи (`raw_id`, `invoice_id`,
+   `return_id`) и индексы из `sql/schema.sql` в SQLite отсутствуют — producer
+   сортирует строки по натуральному ключу, а не по `invoice_id`.
 4. **Производительность** замеряется на одном процессе uvicorn без gunicorn-воркеров.
 
-## 7. Переключение на Docker-режим
+## 8. Переключение на Docker-режим
 
 ```powershell
 docker compose up -d postgres redis kafka kafka-ui
@@ -138,3 +178,30 @@ docker compose up -d api
 
 В Docker-режиме `src/db.py` сам определит диалект `postgresql` и будет
 использовать схемы и `jsonb` как описано в `docs/04_data_layers.md`.
+
+### 8.1. Порт 5432 занят службой PostgreSQL Windows
+
+Если на хосте уже работает служба `postgresql-x64-*`, порт `localhost:5432` принадлежит
+ей, и контейнер надо публиковать на другом порту:
+
+```powershell
+# .env
+POSTGRES_PORT=5433
+DATABASE_URL=postgresql+psycopg://churn:churn@localhost:5433/churn
+```
+
+Внутри compose-сети всегда используется `postgres:5432` (см. `deployment/docker-compose.app.yml`),
+поэтому API/producer/consumer в контейнерах об этом конфликте ничего не знают.
+Проверка: `docker exec churn-postgres psql -U churn -d churn -c "select count(*) from cleaned.invoices"`.
+
+### 8.2. Пустая база после `docker compose down -v`
+
+Скрипты `sql/schema.sql` и `sql/layers.sql` монтируются в `/docker-entrypoint-initdb.d`
+и применяются только на **пустом** томе. Если том сохранился, а таблицы удалены
+вручную, примените DDL повторно:
+
+```powershell
+Get-Content -Raw sql\schema.sql | docker exec -i churn-postgres psql -U churn -d churn -v ON_ERROR_STOP=1
+Get-Content -Raw sql\layers.sql | docker exec -i churn-postgres psql -U churn -d churn -v ON_ERROR_STOP=1
+```
+

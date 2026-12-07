@@ -243,7 +243,7 @@ settings = Settings()
 
 `src/data/load_raw.py` — требования к реализации:
 
-- CLI: `python -m src.data.load_raw` (опционально `--csv data/raw/data.csv`).
+- CLI: `python -m src.data.load_raw` (опционально `--path data/raw/data.csv`).
 - Открывает `audit.load_runs` (insert, `stage='raw_load'`), читает CSV через `pandas` с
   `dtype=str` для `InvoiceNo/StockCode/Description/Country` и `encoding="ISO-8859-1"`,
   приводит `InvoiceDate` к `datetime`, `CustomerID` к `Int64`.
@@ -288,19 +288,26 @@ UNION ALL SELECT 'customers', count(*) FROM cleaned.customers;
 
 `src/data/etl.py` — требования к реализации:
 
-- CLI: `python -m src.data.etl --step features --date 2011-06-01`
-  (`--step clean|features|enriched|all`, `--date` — дата наблюдения, `--backfill-start/--backfill-end`).
+- CLI: `python -m src.data.etl --step features --dates 2011-06-01 2011-09-01`
+  (`--step clean|features|enriched|all`, `--dates` — даты наблюдения, `--skip-validate`).
+  Без `--dates` берутся даты из `default_observation_dates()`: каждый `BACKFILL_STEP_DAYS`
+  от `BACKFILL_START` до `OBSERVATION_DATE_TRAIN`, плюс валидационная
+  (`train + LABEL_HORIZON_DAYS`) и `OBSERVATION_DATE_TEST`.
 - `features`: вызывает `SELECT features.fn_materialize(%s, %s)` (снапшот + метки), пишет запуск в `audit.load_runs`.
 - `backfill`: вызывает `SELECT features.fn_backfill(%s, %s, %s, %s)` для истории.
 - `enriched`: вызывает `SELECT enriched.fn_build_customer_enrichment(%s)`.
 - Возвращает и печатает число обработанных клиентов; при ошибке — `status='failed'` + текст исключения.
+- Запись слоёв — `write_df(..., if_exists="truncate")` (см. Этап 6): `TRUNCATE` + `INSERT`
+  сохраняет DDL из `sql/schema.sql` (`bigserial`, PK, `CHECK`, индексы), а pandas-овский
+  `replace` их роняет. Витрина `features.ml_training_set` в PostgreSQL — `VIEW`
+  (`sql/schema.sql`), поэтому писать в неё нельзя: `is_view()` в `src/db.py` переключает
+  стадию на подсчёт строк. В SQLite витрины нет — создаётся таблица.
 
 Запуск (оба снапшота из `docs/01`):
 
 ```powershell
-python -m src.data.etl --step features --date 2011-06-01
-python -m src.data.etl --step features --date 2011-09-01
-python -m src.data.etl --step features --backfill-start 2011-03-01 --backfill-end 2011-09-01
+python -m src.data.etl --step features                                  # даты из .env (7 снапшотов)
+python -m src.data.etl --step features --dates 2011-06-01 2011-09-01    # только две даты
 ```
 
 **Проверка:**
@@ -382,32 +389,32 @@ FROM enriched.customer_features WHERE observation_date = '2011-09-01';
 `src/models/train.py`:
 
 ```
-python -m src.models.train --model lgbm --trials 30 --cutoff 2011-06-01
+python -m src.models.train --select lgbm --trials 30 --train-date 2011-06-01 --test-date 2011-09-01
 ```
 
 - Читает `features.ml_training_set` (снапшот A) + `enriched.customer_features` (LEFT JOIN).
+- `--train-date` — верхняя граница обучающей истории (включительно): срезы позже неё
+  не участвуют ни в fit, ни в валидации; `--test-date` — out-of-time срез. По умолчанию
+  `train_date` не ограничивает историю (берутся все срезы раньше теста), `test_date` —
+  из `OBSERVATION_DATE_TEST`. Валидация time-based: последняя обучающая дата, тест — позже неё.
+  В `ml.model_versions.observation_date_train` (тип `date`) пишется самый ранний обучающий
+  срез, полный диапазон `a..b` хранится в артефакте и отчёте метрик.
 - Pipeline: `ColumnTransformer` (числовые — median-импутация; категориальные — one-hot либо нативно для LGBM).
 - `StratifiedKFold(5, shuffle=True, random_state=42)` + Optuna (TPE, `n_trials` из CLI, metric = PR-AUC).
-- Сохраняет артефакт (`joblib.dump`) в `models/{model}_{version}.joblib` и `models/model_meta.json`
-  (список фич, порог, метрики, версии sklearn/lightgbm, hash артефакта, дата обучения).
+- Сохраняет артефакт (`joblib.dump`) в `models/{model}_{version}.joblib`, метрики —
+  `reports/metrics_{version}.json` и `reports/pr_curve_{version}.png`.
 - Пишет в `ml.model_versions`: новая версия `is_active=true`, предыдущие → `false`.
 
-`src/models/evaluate.py`:
-
-```
-python -m src.models.evaluate --model-version churn_lgbm_v1 --cutoff 2011-09-01
-```
-
-- PR-AUC, ROC-AUC, Precision/Recall/F1 при пороге из меты, Brier, confusion matrix, lift@10 %.
-- Bootstrap-ДИ (1 000 итераций) для PR-AUC, сравнение с baseline из `E1.json`.
-- SHAP `TreeExplainer`: топ-15 фич → `reports/figures/shap_summary.png`.
-- Печатает таблицу и пишет `reports/final_metrics.json`.
+`src/models/evaluate.py` — библиотека метрик (PR-AUC, ROC-AUC, Precision/Recall/F1 при пороге
+из меты, Brier, confusion matrix, lift@10 %, bootstrap-ДИ, SHAP `TreeExplainer` → топ-15 фич),
+своего CLI у модуля нет: `train.py` вызывает её сам и сохраняет отчёт. Отдельный CLI есть
+только у `scripts.register_models` (`--activate latest`).
 
 **Проверка (главная для Блока 3):**
 
 ```powershell
-python -m src.models.train --model lgbm --trials 30
-python -m src.models.evaluate --model-version churn_lgbm_v1 --cutoff 2011-09-01
+python -m src.models.train --select lgbm --trials 30
+Get-ChildItem reports\metrics_*.json | Sort-Object LastWriteTime | Select-Object -Last 1
 ```
 
 Требования: Precision ≥ 0.70, Recall ≥ 0.65, PR-AUC выше baseline на ≥ 0.10, обучение < 10 мин.
@@ -418,14 +425,19 @@ python -m src.models.evaluate --model-version churn_lgbm_v1 --cutoff 2011-09-01
 `src/feature_store/materialize.py`:
 
 ```
-python -m src.feature_store.materialize --observation-date 2011-09-01 --batch-size 1000
+python -m src.feature_store.materialize --observation-date 2011-09-01
 ```
 
-Требования: читает последний снапшот из Postgres курсором (`fetchmany`), пишет `HSET` + `EXPIRE`
-через `pipeline()`, идемпотентно (повторный запуск не плодит ключи), печатает число ключей и время.
+Требования: читает снапшот из Postgres (`read_df`), пишет `HSET` + `EXPIRE`
+через `pipeline()` батчами, идемпотентно (повторный запуск не плодит ключи), печатает число ключей и время.
+В online-хранилище остаётся ровно одна дата наблюдения: ключи, материализованные на другую дату,
+удаляются (`purge_other_dates`, в JSON-отчёте поле `purged_keys`); хэши consumer'а без
+`observation_date` (только `rt_*`) сохраняются.
+Ключи CLI: `--observation-date`, `--limit`, `--ttl`.
 
 `src/feature_store/online.py` — публичный интерфейс:
-`get_online_features(customer_id: int) -> dict | None` (Redis → fallback Postgres → запись в Redis);
+`get_online_features(customer_id: int) -> dict | None` (Redis → файловый кэш → `features.customer_snapshot`
+за последнюю дату; без Redis работает файловый кэш `data/processed/feature_cache.json`);
 `get_features_batch(ids: list[int]) -> dict[int, dict]` (`HGETALL` через pipeline).
 
 **Проверка:**
@@ -437,7 +449,15 @@ docker exec -it churn-redis redis-cli HGETALL fs:cust:17850
 docker exec -it churn-redis redis-cli TTL fs:cust:17850
 ```
 
-Ожидаемо: число ключей ≈ числу клиентов снапшота, `TTL` ≈ 2 592 000.
+Ожидаемо: число ключей ≈ числу клиентов снапшота (лишние даты удаляются сами),
+`TTL` ≈ 2 592 000.
+
+После `docker compose down -v` (volume `redisdata` удалён) или пересоздания Redis
+материализацию нужно повторить: до неё в `fs:cust:*` могут лежать только `rt_*`-поля,
+записанные consumer'ом, и `/predict` посчитает прогноз на нулевых признаках. Защита в коде —
+такой хэш не считается готовым, чтение уходит в кэш/БД (`src/feature_store/online.py::_from_redis`).
+Быстрый повторный прогон:
+`docker compose -f docker-compose.yml -f deployment/docker-compose.app.yml --profile jobs run --rm materialize`.
 
 **Parity-тест (обязателен, Блок 6.1):**
 
@@ -524,42 +544,61 @@ streaming/
 
 ```
 python -m streaming.producer --limit 5000 --rate 200
+python -m streaming.producer --limit 2000 --offset 2000    # следующая «страница» событий
+python -m streaming.producer --limit 500 --local           # файловый журнал, без Kafka
 ```
 
-- Читает `cleaned.invoices` (по `invoice_id > last_sent_id` или `LIMIT`), формирует `InvoiceEvent`,
+- Читает `cleaned.invoices` (`--limit`, `--offset`), формирует `InvoiceEvent`,
   сериализует в JSON (UTF-8), `key=str(customer_id).encode()`.
+- Порядок чтения — по натуральному ключу `(invoice_date, invoice_no, stock_code, row_hash)`.
+  Surrogate `invoice_id` есть только в PostgreSQL-схеме (локальный SQLite создаётся pandas'ом),
+  поэтому опираться на него нельзя; `row_hash` уникален → порядок детерминирован и
+  `--offset` даёт стабильную пагинацию (повторный запуск с тем же `--offset` — те же события).
 - Конфиг: `acks=all`, `enable.idempotence=true`, `retries=5`, `linger.ms=20`, `compression=snappy`.
-- Обработка `BufferError`/ошибок доставки: `poll(0)` для обслуживания колбэков, повтор, счётчики
-  `sent`, `failed`, финальный `flush(10)`.
+- Обработка переполнения очереди: `confluent_kafka` бросает **builtin** `BufferError`
+  (своего класса `confluent_kafka.BufferError` нет) — ловим его, `poll(0.5)` для обслуживания
+  колбэков, повтор; счётчики `queued`/`delivered`/`failed`, финальный `flush(10)`.
 - Печатает throughput (сообщений/с) — это число идёт в отчёт.
 
 `streaming/consumer.py`:
 
 ```
 python -m streaming.consumer --group churn-feature-updater
+python -m streaming.consumer --max-messages 5000 --idle-timeout 20   # разовый прогон
+python -m streaming.consumer --as-of 2011-12-10                      # фиксированный срез окон
+python -m streaming.consumer --local                                 # файловый журнал, без Kafka
 ```
 
 - Подписка на `KAFKA_TOPIC_INVOICES`, `group.id` из `.env`, `enable.auto.commit=false`,
   `auto.offset.reset=earliest`, `max.poll.records=500`.
-- На сообщение: `INSERT ... ON CONFLICT (event_id) DO NOTHING` в `features.customer_realtime`
-  (счётчики за 7/30/90 дней: `orders_7d`, `revenue_7d`, `last_order_at`, ...), затем `HSET` в Redis,
-  затем `COMMIT` в Postgres, затем `consumer.commit(message, asynchronous=False)`.
+- Окна 7/30/90 дней считаются **на дату события** (`occurred_at`), как в batch-витрине:
+  повторный прогон по историческим данным даёт те же цифры, что и offline-снапшот
+  (иначе «сегодня» = 2026 год и все агрегаты обнуляются). `--as-of` переопределяет срез.
+- На сообщение: дедуп по `event_id` (`features.processed_events`), upsert в
+  `features.customer_realtime` (`orders_7d`, `revenue_7d`, `last_order_at`, ...), затем `HSET`
+  в Redis (`rt_*`), затем `consumer.commit(message, asynchronous=False)`.
 - Ошибка разбора/валидации/записи → сообщение в `retail.invoices.dlq` (с полем `error`), `commit`,
   лог `ERROR`, метрика `consumer_errors_total`.
+- Несуществующий топик (`UNKNOWN_TOPIC_OR_PART`) не роняет цикл: consumer ждёт, пока
+  `kafka-init` его создаст.
 - Корректная остановка по `KeyboardInterrupt`/`SIGTERM`: `consumer.close()` (коммитит текущие оффсеты).
 
 **Проверка (полный сценарий для отчёта):**
 
 ```powershell
+# 0. топики создаются один раз (3 партиции + DLQ), producer/consumer ждут kafka-init
+docker compose -f docker-compose.yml -f deployment/docker-compose.app.yml --profile stream run --rm kafka-init
+
 # 1. отправка
 python -m streaming.producer --limit 2000 --rate 200
 
 # 2. обработка (в отдельном терминале)
-python -m streaming.consumer
+python -m streaming.consumer --max-messages 2000 --idle-timeout 20
 
 # 3. что попало в Redis и Postgres
 docker exec -it churn-redis redis-cli HGETALL fs:cust:17850
 docker exec -it churn-postgres psql -U churn -d churn -c "SELECT count(*), max(last_order_at) FROM features.customer_realtime;"
+docker exec -it churn-postgres psql -U churn -d churn -c "SELECT count(*) FROM features.processed_events;"
 
 # 4. UI и группы
 docker exec -it churn-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group churn-feature-updater
@@ -568,9 +607,26 @@ docker exec -it churn-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-
 Ожидаемо: 2 000 сообщений в топике, `LAG = 0` после обработки, ключи в Redis обновились,
 в `kafka-consumer-groups` один участник (или три, если запустить 3 копии консьюмера).
 
-**Тест идемпотентности (NFR-4):** запустите consumer дважды на одних и тех же данных —
-`count(*)` в `features.customer_realtime` не должен измениться (дубли отсекаются `event_id`).
-Скриншот + цифры → в отчёт.
+**Тест идемпотентности (NFR-4):** повторите шаги 1–2 (тот же `--offset` → те же `event_id`) —
+`count(*)` в `features.customer_realtime` не изменится, а в итоговом JSON consumer'а
+все сообщения попадут в `duplicates` (дубли отсекаются `event_id`). Скриншот + цифры → в отчёт.
+
+Факт прогона (Docker, `--profile stream run --rm`, топики от `kafka-init`, 2 000 событий):
+
+| Шаг | `processed` | `duplicates` | `failed` | `features.processed_events` | `features.customer_realtime` |
+|---|---|---|---|---|---|
+| producer #1 → consumer #1 | 2 000 | 0 | 0 | 2 000 | 102 клиента |
+| producer #2 (тот же `--offset 0`) → consumer #2 | 0 | 2 000 | 0 | 2 000 | 102 клиента |
+
+Скорость: producer 3 044 сообщений/с (`delivered=2000`, `failed=0`), consumer #1 — 48.1 соб./с,
+consumer #2 (только дедуп) — 242.5 соб./с. LAG после каждого прогона = 0.
+
+**Тест DLQ:** отправьте в топик мусор — он уедет в `retail.invoices.dlq`, а цикл продолжится:
+
+```powershell
+"not-a-json" | docker exec -i churn-kafka /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server localhost:9092 --topic retail.invoices.v1
+docker exec -it churn-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic retail.invoices.dlq --from-beginning --max-messages 1
+```
 
 ## Этап 13. Docker для приложения (Блок 5.2)
 
@@ -601,28 +657,44 @@ services:
       redis: {condition: service_healthy}
     restart: unless-stopped
 
+  kafka-init:                      # одноразово: топики 3 партиции + DLQ (--if-not-exists)
+    profiles: ["stream"]
+    image: apache/kafka:3.9.0
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic retail.invoices.v1 --partitions 3 --replication-factor 1"]
+    depends_on:
+      kafka: {condition: service_healthy}
+
   producer:
     build: {context: ., dockerfile: api/Dockerfile}
-    command: ["python", "-m", "streaming.producer", "--limit", "5000"]
+    command: ["python", "-m", "streaming.producer", "--limit", "5000", "--offset", "0"]
     profiles: ["stream"]
     env_file: .env
     environment: {POSTGRES_HOST: postgres, KAFKA_BOOTSTRAP: kafka:9092}
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
 
   consumer:
     build: {context: ., dockerfile: api/Dockerfile}
-    command: ["python", "-m", "streaming.consumer"]
+    command: ["python", "-m", "streaming.consumer", "--max-messages", "5000", "--idle-timeout", "30"]
     profiles: ["stream"]
     env_file: .env
     environment: {POSTGRES_HOST: postgres, REDIS_HOST: redis, KAFKA_BOOTSTRAP: kafka:9092}
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
 ```
 
 Запуск всей системы одной командой:
 
 ```powershell
 docker compose -f docker-compose.yml -f deployment/docker-compose.app.yml up -d --build
-docker compose -f docker-compose.yml -f deployment/docker-compose.app.yml --profile stream up -d
+docker compose -f docker-compose.yml -f deployment/docker-compose.app.yml --profile stream run --rm producer
+docker compose -f docker-compose.yml -f deployment/docker-compose.app.yml --profile stream run --rm consumer
 docker compose ps
 ```
+
+Параметры stream-профиля берутся из окружения: `STREAM_LIMIT`, `STREAM_OFFSET`,
+`STREAM_RATE`, `CONSUMER_MAX_MESSAGES` (0 — до остановки), `CONSUMER_IDLE_TIMEOUT`.
 
 **Проверка:** `churn-api` в статусе `healthy`, `http://localhost:8000/health` отвечает,
 `docker compose logs api` показывает загруженную версию модели. Для отчёта — скриншот
@@ -636,6 +708,7 @@ docker compose ps
 |---|---|---|
 | `tests/conftest.py` | фикстуры: временная SQLite, тестовые `customer_id`, DataFrame-сэмпл | — |
 | `tests/test_etl_rules.py` | правила очистки: отмены/возвраты/нулевые цены/служебные `StockCode`/дубли | unit |
+| `tests/test_db_write.py` | `write_df`: `truncate` без DDL деградирует до `replace` (SQLite), `append` дописывает | unit |
 | `tests/test_features_no_leakage.py` | point-in-time: признаки только до `observation_date`, метка — только после | unit |
 | `tests/test_api.py` | 200 на валидный запрос, 404 на неизвестного, батч с «плохими» ID, `/metrics`, `/model` | integration (`TestClient`) |
 | `tests/test_model_registry.py` | артефакт сохраняется/грузится, регистрация версий идемпотентна, активна ровно одна | unit |
@@ -657,7 +730,10 @@ pytest -q --cov=src --cov=api --cov=streaming --cov-report=html
 **Проверка:** `TOTAL` в отчёте ≥ 60 %, все тесты зелёные, `htmlcov/index.html` открывается
 (скриншот → в отчёт). Полезно добавить бейдж в README (опционально).
 
-Фактический прогон в локальном режиме: **40 тестов зелёные, покрытие 72 %**
+Фактический прогон (Docker + локальный режим, покрытие считается `pytest -q`):
+**54 теста зелёные, 3 пропущено, покрытие 73.5 %** (порог 60 % в `pyproject.toml`).
+Пропускаются parity-тесты `tests/test_feature_parity.py`: они требуют настоящего Redis
+и уже посчитанной витрины `features.customer_snapshot` — в тестовой SQLite её нет.
 (`src/models/train.py` и `src/models/evaluate.py` покрываются ноутбуками 03–04,
 поэтому в отчёте по покрытию они показаны как 0 %).
 
@@ -679,7 +755,7 @@ pytest -q --cov=src --cov=api --cov=streaming --cov-report=html
 | 9 | API отвечает p95 < 100 мс | Locust-отчёт |
 | 10 | Kafka: сообщения, LAG = 0, DLQ пуст | kafka-ui / `kafka-consumer-groups.sh` |
 | 11 | Идемпотентность consumer'а | повторный прогон producer/consumer |
-| 12 | Покрытие тестами ≥ 60 % | `pytest --cov` (факт локального режима: 72 %) |
+| 12 | Покрытие тестами ≥ 60 % | `pytest --cov` (факт прогона: 73.5 %) |
 | 13 | `.env` не в git, данные не в git | `git status`, `git ls-files | Select-String data/` |
 | 14 | Коммиты осмысленные | `git log --oneline -20` |
 | 15 | README актуален (команды работают) | пройти «Быстрый старт» с нуля |
