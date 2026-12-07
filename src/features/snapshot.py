@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import settings
-from src.db import read_table, run_log, write_df
+from src.db import is_view, read_table, run_log, write_df
 from src.logging_conf import get_logger
 
 log = get_logger("src.features.snapshot")
@@ -88,12 +88,25 @@ def _as_date(value: date | str) -> pd.Timestamp:
     return pd.Timestamp(value).normalize()
 
 
+def _naive_invoice_date(series: pd.Series) -> pd.Series:
+    """`invoice_date` без tz-метки.
+
+    PostgreSQL хранит колонку как `timestamptz`, поэтому чтение возвращает
+    tz-aware значения, а `observation_date` — naive `pd.Timestamp`: сравнение
+    падало с `Invalid comparison between dtype=datetime64[us, UTC] and Timestamp`.
+    """
+    stamps = pd.to_datetime(series)
+    if getattr(stamps.dtype, "tz", None) is not None:
+        stamps = stamps.dt.tz_convert("UTC").dt.tz_localize(None)
+    return stamps
+
+
 def load_cleaned_invoices() -> pd.DataFrame:
     """Читает `cleaned.invoices` с приведением типов (SQLite хранит даты текстом)."""
     frame = read_table("cleaned", "invoices")
     if frame.empty:
         raise RuntimeError("Слой cleaned пуст: сначала выполните python -m src.data.etl --step clean")
-    frame["invoice_date"] = pd.to_datetime(frame["invoice_date"])
+    frame["invoice_date"] = _naive_invoice_date(frame["invoice_date"])
     frame["customer_id"] = pd.to_numeric(frame["customer_id"], errors="coerce").astype("Int64")
     frame["line_amount"] = pd.to_numeric(frame["line_amount"], errors="coerce")
     return frame
@@ -104,7 +117,7 @@ def load_cleaned_returns() -> pd.DataFrame:
     frame = read_table("cleaned", "returns")
     if frame.empty:
         return pd.DataFrame(columns=["customer_id", "invoice_no", "invoice_date", "refund_amount"])
-    frame["invoice_date"] = pd.to_datetime(frame["invoice_date"])
+    frame["invoice_date"] = _naive_invoice_date(frame["invoice_date"])
     frame["customer_id"] = pd.to_numeric(frame["customer_id"], errors="coerce").astype("Int64")
     frame["refund_amount"] = pd.to_numeric(frame["refund_amount"], errors="coerce").abs()
     return frame
@@ -354,11 +367,33 @@ def build_features_for_dates(dates: list[date]) -> dict[str, float]:
             ],
             ignore_index=True,
         )
-        run.rows_written = write_df(training, "features", "ml_training_set")
-        run.details = {"rows": len(training), "dates": [str(d) for d in dates]}
+        details: dict[str, object] = {"rows": len(training), "dates": [str(d) for d in dates]}
+        if is_view("features", "ml_training_set"):
+            # PostgreSQL: витрина — VIEW над snapshot/labels/enriched (sql/schema.sql),
+            # писать в неё нельзя (pandas смог бы только DROP VIEW) — данные уже в слое
+            run.rows_written = len(training)
+            details["target"] = "view"
+        else:
+            run.rows_written = write_df(training, "features", "ml_training_set")
+            details["target"] = "table"
+        run.details = details
     sizes["training_rows"] = float(len(training))
     sizes["train_rows"] = float((training["observation_date"].astype(str) == str(dates[0])).sum())
     return sizes
+
+
+def _nullable_cells(frame: pd.DataFrame) -> pd.DataFrame:
+    """NaN -> None в «пустых» float-колонках.
+
+    `write_df(..., if_exists="truncate")` пишет в таблицу из `sql/schema.sql`,
+    где `days_to_next_purchase` — `integer`: NaN psycopg отправляет как `'NaN'::float8`
+    и PostgreSQL не может привести его к целому. None уходит как NULL.
+    """
+    out = frame.copy()
+    for column in out.columns:
+        if out[column].dtype.kind == "f" and out[column].isna().any():
+            out[column] = out[column].astype(object).where(out[column].notna(), None)
+    return out
 
 
 def _replace_dates(frame: pd.DataFrame, schema: str, name: str) -> int:
@@ -370,8 +405,12 @@ def _replace_dates(frame: pd.DataFrame, schema: str, name: str) -> int:
         existing = pd.DataFrame()
     if not existing.empty:
         existing = existing[~existing["observation_date"].astype(str).isin(dates)]
+        # служебные колонки DDL (built_at default now()) в кадре не нужны: иначе
+        # concat добавит их со значениями NaN и INSERT упадёт на NOT NULL
+        existing = existing.drop(columns=[c for c in ("built_at",) if c in existing.columns])
         frame = pd.concat([existing, frame], ignore_index=True)
-    return write_df(frame, schema, name, if_exists="replace")
+    # truncate: таблица из sql/schema.sql остаётся с PK и CHECK (replace её роняет)
+    return write_df(_nullable_cells(frame), schema, name, if_exists="truncate")
 
 
 

@@ -118,7 +118,7 @@ def load_raw(path: Path | None = None) -> int:
             "n_customers": int(df["customer_id"].nunique(dropna=True)),
         }
         df = df.assign(loaded_at=pd.Timestamp.now(tz="UTC").tz_localize(None).floor("s"))
-        run.rows_written = write_df(df, "raw", "invoices", if_exists="replace")
+        run.rows_written = write_df(df, "raw", "invoices", if_exists="truncate")
     return run.rows_written
 
 

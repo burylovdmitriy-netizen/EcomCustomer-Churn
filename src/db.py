@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pandas as pd
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine
 
 from src.config import settings
@@ -71,6 +71,16 @@ def table(schema: str, name: str) -> str:
     return f"{schema}__{name}" if is_sqlite() else f"{schema}.{name}"
 
 
+def is_view(schema: str, name: str) -> bool:
+    """Существует ли объект как VIEW (в PostgreSQL витрины описаны в `sql/schema.sql`)."""
+    if is_sqlite():
+        return False
+    inspector = inspect(get_engine())
+    return inspector.has_table(name, schema=schema) and name in inspector.get_view_names(
+        schema=schema
+    )
+
+
 def json_param(value: Any) -> str:
     """JSON-параметр: строка для SQLite, jsonb-cast для PostgreSQL."""
     return json.dumps(value, ensure_ascii=False, default=str)
@@ -111,11 +121,46 @@ def write_df(
     if_exists: str = "replace",
     index: bool = False,
 ) -> int:
-    """Пишет DataFrame в слой (в SQLite — с префиксом схемы в имени таблицы)."""
+    """Пишет DataFrame в слой (в SQLite — с префиксом схемы в имени таблицы).
+
+    Режимы:
+    * `replace` — таблица пересоздаётся по типам pandas (локальный режим: DDL нет);
+    * `truncate` — `TRUNCATE` + `INSERT` в таблицу, созданную `sql/schema.sql`:
+      сохраняются `bigserial`, `CHECK`, `UNIQUE` и индексы (PostgreSQL). Если
+      таблицы нет (SQLite / первый запуск), режим деградирует до `replace`.
+    """
     if is_sqlite():
         target, schema_arg = f"{schema}__{name}", None
     else:
         target, schema_arg = name, schema
+
+    if if_exists == "truncate":
+        if is_sqlite() or not inspect(get_engine()).has_table(target, schema=schema_arg):
+            if_exists = "replace"
+        else:
+            qualified = target if schema_arg is None else f"{schema_arg}.{target}"
+            with get_engine().begin() as conn:
+                conn.execute(text(f"TRUNCATE TABLE {qualified}"))
+                df.to_sql(
+                    target,
+                    conn,
+                    schema=schema_arg,
+                    if_exists="append",
+                    index=index,
+                    chunksize=2000,
+                )
+            log.info(
+                "table written",
+                extra={
+                    "extra_fields": {
+                        "layer": f"{schema}.{name}",
+                        "rows": len(df),
+                        "mode": "truncate",
+                    }
+                },
+            )
+            return len(df)
+
     df.to_sql(
         target,
         get_engine(),
@@ -206,6 +251,20 @@ _SQLITE_SYSTEM_DDL = [
         event_id     TEXT PRIMARY KEY,
         customer_id  INTEGER NOT NULL,
         processed_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS features__customer_realtime (
+        customer_id   INTEGER PRIMARY KEY,
+        orders_7d     INTEGER NOT NULL DEFAULT 0,
+        orders_30d    INTEGER NOT NULL DEFAULT 0,
+        orders_90d    INTEGER NOT NULL DEFAULT 0,
+        revenue_7d    REAL    NOT NULL DEFAULT 0,
+        revenue_30d   REAL    NOT NULL DEFAULT 0,
+        revenue_90d   REAL    NOT NULL DEFAULT 0,
+        last_order_at TEXT,
+        last_event_id TEXT,
+        updated_at    TEXT NOT NULL
     )
     """,
     """

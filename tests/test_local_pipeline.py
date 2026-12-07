@@ -104,6 +104,8 @@ def test_materialize_and_online_parity(
 
     cache = tmp_path / "feature_cache.json"
     monkeypatch.setattr(materialize, "cache_file", lambda: cache)
+    # локальный режим: даже если Redis запущен, тест проверяет файловый fallback
+    monkeypatch.setattr(materialize, "redis_client", lambda: None)
     details = materialize.materialize(observation_date=DATES[-1])
 
     assert details["customers"] == 24
@@ -112,6 +114,8 @@ def test_materialize_and_online_parity(
     assert str(DATES[-1]) in payload["observation_dates"]
 
     monkeypatch.setattr(online, "cache_file", lambda: cache)
+    # локальный режим: Redis не должен перебивать файловый кэш
+    monkeypatch.setattr(online, "redis_client", lambda: None)
     monkeypatch.setitem(online._cache, "mtime", None)
     monkeypatch.setitem(online._cache, "data", {})
 

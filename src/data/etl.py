@@ -15,7 +15,7 @@ import hashlib
 import pandas as pd
 
 from src.config import settings
-from src.db import read_table, run_log, utcnow_iso, write_df
+from src.db import read_table, run_log, write_df
 from src.features.snapshot import build_features_for_dates
 from src.logging_conf import get_logger
 
@@ -108,7 +108,9 @@ def build_cleaned(raw: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.Dat
     returns["row_hash"] = _row_hash(returns)
     returns = returns.drop_duplicates(subset="row_hash", keep="first")
 
-    stamps = utcnow_iso()
+    # timestamptz-колонки схемы: pandas Timestamp (UTC) вместо ISO-строки —
+    # иначе psycopg отправит VARCHAR и PostgreSQL ответит DatatypeMismatch
+    stamps = pd.Timestamp.now(tz="UTC").floor("s")
     sales_out = sales.assign(
         invoice_ts_date=sales["invoice_date"].dt.date, created_at=stamps
     )[CLEANED_SALES_COLUMNS].reset_index(drop=True)
@@ -140,9 +142,9 @@ def step_clean() -> dict:
         raw = load_raw_frame()
         run.rows_read = len(raw)
         sales, returns, customers, stats = build_cleaned(raw)
-        write_df(sales, "cleaned", "invoices", if_exists="replace")
-        write_df(returns, "cleaned", "returns", if_exists="replace")
-        write_df(customers, "cleaned", "customers", if_exists="replace")
+        write_df(sales, "cleaned", "invoices", if_exists="truncate")
+        write_df(returns, "cleaned", "returns", if_exists="truncate")
+        write_df(customers, "cleaned", "customers", if_exists="truncate")
         run.rows_written = len(sales) + len(returns)
         run.details = stats
     return stats
