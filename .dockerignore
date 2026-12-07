@@ -1,0 +1,31 @@
+# Контекст сборки образа API: без данных, артефактов обучения и локальных БД.
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
+junit.xml
+
+# данные и результаты прогонов (в контейнер монтируются томами)
+data/
+reports/
+notebooks/
+tests/
+docs/*.png
+
+# локальные БД и кэши
+*.db
+*.db-shm
+*.db-wal
+data/processed/feature_cache.json
+
+# артефакты моделей монтируются как read-only том (models/)
+models/*.joblib
+
+# среда и секреты
+.env
+streaming/consumer_state.json
