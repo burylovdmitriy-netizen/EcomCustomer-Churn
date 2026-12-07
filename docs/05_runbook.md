@@ -743,6 +743,7 @@ pytest -q --cov=src --cov=api --cov=streaming --cov-report=html
 
 | # | Что проверить | Команда / где смотреть |
 |---|---|---|
+| 0 | Весь стек автоматически (12 проверок, код возврата 0/1) | `.\scripts\verify_stack.ps1` |
 | 1 | Все контейнеры живы | `docker compose ps` |
 | 1a | Локальный режим: сервис отвечает без Docker | `uvicorn api.main:app --host 127.0.0.1 --port 8000`, затем `python -m scripts.demo` |
 | 2 | `raw` = 541 909 | `SELECT count(*) FROM raw.invoices;` |

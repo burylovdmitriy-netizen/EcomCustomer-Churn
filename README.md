@@ -184,6 +184,26 @@ Postgres — `localhost:5433`, Redis — `localhost:6379`.
 (`deployment/requirements-api.txt`) — иначе при загрузке модели появляется
 `InconsistentVersionWarning` и предсказания могут разойтись с хостом.
 
+### Самопроверка одной командой
+
+Отдельный скрипт проходит по всем слоям и печатает PASS/FAIL с фактическими числами —
+это ответ на вопрос «как убедиться, что всё работает», не прибегая к ручному обходу:
+
+```powershell
+.\scripts\verify_stack.ps1                            # 12 проверок, код возврата 0 = всё ок
+.\scripts\verify_stack.ps1 -SkipTests -SkipStream     # только запущенные сервисы, быстро
+```
+
+Проверяются: контейнеры и healthcheck → схемы PostgreSQL → объём слоёв
+`raw/cleaned/features` → `reports/dq_report.json` → реестр `ml.model_versions`
+(ровно одна активная версия, дата обучения, а не диапазон) → артефакт
+`models/<version>.joblib` → ключи и TTL в Redis → `/health` → `/predict`
+(вероятность, источник фич, объяснение, версия модели) → журнал `ml.predictions` →
+Kafka (топик, `customer_realtime`, LAG группы) → `ruff` + `pytest`.
+Каждый пункт — реальный запрос к БД, Redis, API или Kafka; провал печатает
+подсказку, как починить. Единственное изменение, которое скрипт оставляет, —
+одна запись в `ml.predictions` от проверочного `/predict`.
+
 ## 8. Локальный режим без Docker (проверенный сценарий)
 
 Тот же код работает без Docker: SQLite `data/local.db` + файловый кэш
