@@ -76,3 +76,20 @@ def test_feature_store_status_reports_cache(cache_file: Path) -> None:
 
 def test_cache_key_uses_prefix() -> None:
     assert online.cache_key(42).endswith("42")
+
+
+def test_redis_payload_without_offline_fields_falls_back(
+    cache_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Хэш только с `rt_*`-полями consumer'а не должен подменять offline-признаки."""
+
+    class _RealtimeOnlyRedis:
+        def hgetall(self, _key: str) -> dict[str, str]:
+            return {"rt_orders_90d": "3", "rt_last_event_id": "evt-1"}
+
+    monkeypatch.setattr(online, "redis_client", lambda: _RealtimeOnlyRedis())
+    features, source = online.get_online_features(1001)
+
+    assert source == "cache"
+    assert features["recency_days"] == pytest.approx(57.0)
+    assert features["observation_date"] == "2011-09-01"

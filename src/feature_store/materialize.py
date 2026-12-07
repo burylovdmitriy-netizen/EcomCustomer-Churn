@@ -49,7 +49,12 @@ def load_snapshot(observation_date: str | None = None, limit: int | None = None)
     query += " ORDER BY customer_id"
     if limit:
         query += f" LIMIT {int(limit)}"
-    frame = read_df(query, params)
+    try:
+        frame = read_df(query, params)
+    except Exception as exc:  # noqa: BLE001 - таблицы слоя может ещё не быть (до ETL)
+        raise RuntimeError(
+            "Нет данных для материализации: выполните python -m src.data.etl --step features"
+        ) from exc
     if frame.empty:
         raise RuntimeError(
             "Нет данных для материализации: выполните python -m src.data.etl --step features"
@@ -75,6 +80,41 @@ def to_payloads(frame: pd.DataFrame) -> dict[str, dict[str, str]]:
     return payloads
 
 
+def purge_other_dates(client: object, observation_date: str, batch: int = BATCH_SIZE) -> int:
+    """Удаляет offline-ключи, материализованные на другую дату наблюдения.
+
+    В online-хранилище активна ровно одна дата наблюдения: иначе `/predict` без
+    явной даты вернул бы устаревший профиль клиента. Хэши consumer'а без поля
+    `observation_date` (только `rt_*`-агрегаты) не трогаем — они дополняются
+    offline-признаками при следующей материализации.
+    """
+    prefix = settings.redis_key_prefix
+    stale: list[str] = []
+    buffer: list[str] = []
+
+    def flush() -> None:
+        with client.pipeline(transaction=False) as pipe:
+            for key in buffer:
+                pipe.hget(key, "observation_date")
+            values = pipe.execute()
+        stale.extend(
+            key
+            for key, value in zip(buffer, values, strict=True)
+            if value and str(value) != observation_date
+        )
+        buffer.clear()
+
+    for key in client.scan_iter(match=f"{prefix}*", count=batch):
+        buffer.append(key)
+        if len(buffer) >= batch:
+            flush()
+    if buffer:
+        flush()
+    if stale:
+        client.delete(*stale)
+    return len(stale)
+
+
 def materialize(
     observation_date: str | None = None, limit: int | None = None, ttl: int | None = None
 ) -> dict[str, object]:
@@ -87,6 +127,8 @@ def materialize(
 
         client = redis_client()
         written_redis = 0
+        purged_redis = 0
+        date_value = str(frame["observation_date"].iloc[0])[:10]
         if client is not None:
             try:
                 with client.pipeline(transaction=False) as pipe:
@@ -98,6 +140,7 @@ def materialize(
                             written_redis += BATCH_SIZE
                     pipe.execute()
                 written_redis = len(payloads)
+                purged_redis = purge_other_dates(client, date_value)
             except Exception as exc:  # noqa: BLE001 - деградируем в файловый кэш
                 log.warning("redis write failed", extra={"extra_fields": {"error": repr(exc)[:150]}})
                 written_redis = 0
@@ -134,6 +177,7 @@ def materialize(
             "customers": len(payloads),
             "observation_date": str(frame["observation_date"].iloc[0]),
             "ttl_seconds": ttl_seconds,
+            "purged_keys": purged_redis,
             "cache_path": str(path),
         }
     log.info("materialized", extra={"extra_fields": run.details})

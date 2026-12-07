@@ -1,7 +1,8 @@
 """Online feature store: Redis в Docker-режиме, файловый кэш в локальном.
 
 Порядок чтения (деградация вместо отказа, НФТ-3):
-1. Redis `fs:cust:{id}` (основной путь);
+1. Redis `fs:cust:{id}` (основной путь; хэш, где есть только `rt_*`-поля consumer'а,
+   готовым не считается — offline-признаков в нём ещё нет);
 2. файловый кэш `data/processed/feature_cache.json` (локальный режим);
 3. `features.customer_snapshot` в БД (последняя дата) — если клиента нет в кэше.
 """
@@ -97,6 +98,14 @@ def _from_redis(customer_id: int) -> dict[str, Any] | None:
         payload = client.hgetall(cache_key(customer_id))
     except Exception as exc:  # noqa: BLE001 - сбой Redis не должен ронять API
         log.warning("redis read failed", extra={"extra_fields": {"error": repr(exc)[:120]}})
+        return None
+    if payload and "observation_date" not in payload:
+        # в хэше только realtime-зеркало consumer'а (`rt_*`) до материализации:
+        # offline-признаков нет, иначе модель получила бы нули вместо профиля клиента
+        log.info(
+            "redis payload without offline features",
+            extra={"extra_fields": {"customer_id": customer_id}},
+        )
         return None
     return payload or None
 
