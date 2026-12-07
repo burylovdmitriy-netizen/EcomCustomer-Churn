@@ -3,9 +3,12 @@
 Запуск (сервис уже поднят):
     python -m scripts.demo
     python -m scripts.demo --repeat 200 --customers 13085 14646 15311
+    python -m scripts.demo --open          # то же + открыть HTML-отчёт в браузере
 
 Скрипт сам выбирает «рискованных» и «спокойных» клиентов из материализованного
-кэша, поэтому работает без ручной подготовки данных.
+кэша, поэтому работает без ручной подготовки данных. Итог пишется дважды:
+reports/demo_report.json (машинный формат) и reports/demo_report.html
+(читаемый отчёт с диаграммами, см. scripts/render_report.py).
 """
 from __future__ import annotations
 
@@ -66,6 +69,10 @@ def main(argv: list[str] | None = None) -> int:
         default=settings.reports_path / "demo_report.json",
         help="куда сохранить отчёт демонстрации",
     )
+    parser.add_argument("--no-html", action="store_true",
+                        help="не собирать HTML-версию отчёта")
+    parser.add_argument("--open", dest="open_report", action="store_true",
+                        help="открыть HTML-отчёт в браузере после сборки")
     args = parser.parse_args(argv)
     report: dict[str, object] = {"base_url": args.base_url}
 
@@ -153,6 +160,15 @@ def main(argv: list[str] | None = None) -> int:
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nотчёт демонстрации: {args.report}")
+
+    if not args.no_html:
+        try:
+            from scripts import render_report
+
+            html_path = render_report.render(args.report, open_browser=args.open_report)
+            print(f"HTML-версия отчёта: {html_path}")
+        except Exception as error:  # HTML не должен ронять саму демонстрацию
+            print(f"[!] HTML-отчёт не собран: {error}", file=sys.stderr)
     return 0
 
 

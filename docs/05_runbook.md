@@ -184,7 +184,8 @@ python -m src.models.train             # 3 кандидата + порог + out
 python -m src.feature_store.materialize --observation-date 2011-09-01
 
 python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
-python -m scripts.demo --repeat 60     # отчёт: reports/demo_report.json
+python -m scripts.demo --repeat 60     # отчёт: reports/demo_report.json + .html
+python -m scripts.render_report --open # HTML с диаграммами в браузере
 ```
 
 **Проверка (фактические результаты этого прогона):**
@@ -731,7 +732,7 @@ pytest -q --cov=src --cov=api --cov=streaming --cov-report=html
 (скриншот → в отчёт). Полезно добавить бейдж в README (опционально).
 
 Фактический прогон (Docker + локальный режим, покрытие считается `pytest -q`):
-**54 теста зелёные, 3 пропущено, покрытие 73.5 %** (порог 60 % в `pyproject.toml`).
+**63 теста: 60 зелёных, 3 пропущено, покрытие 73.5 %** (порог 60 % в `pyproject.toml`).
 Пропускаются parity-тесты `tests/test_feature_parity.py`: они требуют настоящего Redis
 и уже посчитанной витрины `features.customer_snapshot` — в тестовой SQLite её нет.
 (`src/models/train.py` и `src/models/evaluate.py` покрываются ноутбуками 03–04,

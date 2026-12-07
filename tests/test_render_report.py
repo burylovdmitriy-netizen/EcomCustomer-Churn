@@ -1,0 +1,170 @@
+"""HTML-отчёт демонстрации: сборка из JSON, экранирование, устойчивость к пустым секциям."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from scripts import render_report
+
+REPORT = {
+    "base_url": "http://127.0.0.1:8000",
+    "health": {
+        "status": "ok",
+        "model_version": "logreg_test",
+        "model_loaded": True,
+        "decision_threshold": 0.6033,
+        "database": "postgresql+psycopg",
+        "feature_store": "redis",
+        "started_at": "2026-12-07T09:51:53.502727Z",
+        "uptime_seconds": 258.1,
+    },
+    "model": {
+        "model_version": "logreg_test",
+        "algorithm": "logreg",
+        "trained_at": "2026-12-07T09:50:18+00:00",
+        "decision_threshold": 0.6033,
+        "observation_date_train": "2011-03-01..2011-08-30",
+        "observation_date_test": "2011-09-01",
+        "metrics": {
+            "pr_auc": 0.6444,
+            "roc_auc": 0.7457,
+            "precision": 0.6432,
+            "recall": 0.5897,
+            "f1": 0.6153,
+            "brier": 0.203,
+            "threshold": 0.6033,
+            "base_rate": 0.439,
+            "lift_at_threshold": 1.465,
+            "lift_at_10": 1.583,
+            "tp": 858,
+            "fp": 476,
+            "fn": 597,
+            "tn": 1383,
+            "n": 3314,
+        },
+        "n_features": 34,
+    },
+    "predictions": [
+        {
+            "customer_id": 17968,
+            "churn_probability": 0.786826,
+            "threshold": 0.6033,
+            "predicted_label": 1,
+            "segment": "high",
+            "risk_level": "высокий",
+            "model_version": "logreg_test",
+            "feature_source": "redis",
+            "observation_date": "2011-09-01",
+            "top_features": [
+                {
+                    "feature": "recency_ratio",
+                    "label": "просроченность",
+                    "value": 273.0,
+                    "impact": 1.0326,
+                    "direction": "риск ↑",
+                },
+                {
+                    "feature": "tenure_days",
+                    "label": "стаж клиента, дней",
+                    "value": 273.0,
+                    "impact": -0.8854,
+                    "direction": "риск ↓",
+                },
+            ],
+            "latency_ms": 52.063,
+        },
+        {
+            "customer_id": 12477,
+            "churn_probability": 0.011144,
+            "threshold": 0.6033,
+            "predicted_label": 0,
+            "segment": "low",
+            "risk_level": "низкий",
+            "feature_source": "redis",
+            "observation_date": "2011-09-01",
+            "top_features": [],
+            "latency_ms": 11.411,
+        },
+    ],
+    "batch": {
+        "model_version": "logreg_test",
+        "n_requested": 18,
+        "n_scored": 18,
+        "n_missing": 0,
+        "latency_ms": 41.312,
+        "wall_ms": 46.06,
+    },
+    "latency": {"n": 106, "p50_ms": 77.51, "p95_ms": 107.42, "max_ms": 194.17},
+}
+
+
+@pytest.fixture(scope="module")
+def page() -> str:
+    """Один рендер на все проверки: диаграммы не бесплатные."""
+    return render_report.build_html(REPORT, source=Path("reports/demo_report.json"))
+
+
+def test_page_has_all_sections_and_charts(page: str) -> None:
+    assert page.startswith("<!DOCTYPE html>")
+    assert page.count("<svg") == 5  # качество, матрица ошибок, вероятности, вклады, SLA
+    for marker in (
+        "1. Качество модели out-of-time",
+        "2. Предсказания и объяснения",
+        "3. Скорость отклика и батч",
+        "4. Состояние сервиса",
+    ):
+        assert marker in page
+    assert "logreg_test" in page
+    assert "0.7868" in page  # вероятность в таблице
+
+
+def test_page_is_self_contained(page: str) -> None:
+    lowered = page.lower()
+    assert "<script" not in lowered
+    assert 'src="http' not in lowered
+    assert 'href="http' not in lowered
+    assert "fonts.googleapis" not in lowered
+    assert "cdn." not in lowered
+
+
+def test_labels_are_escaped() -> None:
+    report = {
+        "health": {"status": "ok"},
+        "predictions": [
+            {
+                "customer_id": 1,
+                "churn_probability": 0.9,
+                "top_features": [
+                    {"feature": "country", "label": "<script>alert(1)</script>", "impact": 0.5}
+                ],
+            }
+        ],
+    }
+    page = render_report.build_html(report)
+    assert "<script>alert" not in page
+    assert "&lt;script&gt;" in page
+
+
+def test_partial_report_renders_without_charts() -> None:
+    page = render_report.build_html({"health": {"status": "ok"}})
+    assert "<svg" not in page
+    assert "Состояние сервиса" in page
+    assert "1. Качество модели" not in page
+
+
+def test_render_writes_html_next_to_json(tmp_path: Path) -> None:
+    source = tmp_path / "demo_report.json"
+    source.write_text(json.dumps(REPORT, ensure_ascii=False), encoding="utf-8")
+
+    out = render_report.render(source)
+
+    assert out == source.with_suffix(".html")
+    assert out.read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
+
+
+def test_main_explains_missing_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code = render_report.main(["--report", str(tmp_path / "nope.json")])
+
+    assert code == 2
+    assert "scripts.demo" in capsys.readouterr().err

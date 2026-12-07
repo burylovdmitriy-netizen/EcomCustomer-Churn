@@ -93,7 +93,7 @@ final project/
 ├── deployment/                    # Dockerfile, docker-compose.app.yml, версии окружения модели
 ├── models/                        # артефакты моделей (не коммитятся)
 ├── reports/                       # метрики, графики, отчёты экспериментов
-├── scripts/                       # init_db.ps1, download_data.ps1, render_diagrams.py
+├── scripts/                       # init_db.ps1, download_data.ps1, render_diagrams.py, render_report.py
 └── docs/                          # проектная документация + architecture.png, logic_flow.png
 ```
 
@@ -129,7 +129,7 @@ final project/
 | 4.2 Kafka | 8 | ✅ `streaming/` producer/consumer + DLQ + дедуп по `event_id`; e2e в Docker: 5 000 событий → 238 клиентов в `customer_realtime`, повторный прогон → 0 новых применений, `LAG = 0` |
 | 5.1 FastAPI | 7 | ✅ `/health`, `/model`, `/features/{id}`, `/predict`, `/predict/batch`, `/predictions/recent`, `/metrics` |
 | 5.2 Docker Compose | 8 | ✅ `api/Dockerfile`, `deployment/docker-compose.app.yml` (api, registry, materialize, kafka-init, producer, consumer) |
-| 6.1 Тесты | 5 | ✅ 54 теста зелёные, 3 пропущено (parity с Redis), покрытие 73.5 % (порог 60 % в `pyproject.toml`), включая сквозной тест локального пайплайна и тесты очистки online-хранилища |
+| 6.1 Тесты | 5 | ✅ 63 теста: 60 зелёных, 3 пропущено (parity с Redis), покрытие 73.5 % (порог 60 % в `pyproject.toml`), включая сквозной тест локального пайплайна, тесты очистки online-хранилища и сборки HTML-отчёта |
 | 6.2 Документация и Git | 5 | 🟡 README, `docs/01–07` готовы, коммиты по этапам |
 
 ## 7. Проверка на своих данных: полный стек в Docker
@@ -174,7 +174,7 @@ curl.exe -s -X POST http://localhost:8000/predict `
 | Online store | 3 314 ключей `fs:cust:*` на дату 2011-09-01, TTL 30 дней; материализация удалила 24 ключа прошлых дат |
 | API | клиент 17850 → вероятность 0.667211 (`high`), 60 мс на первый запрос; `/predict/batch` — 3 клиента за 63 мс |
 | Kafka | producer 5 000 событий (3 764 msg/s), consumer: 3 000 применено + 2 000 дублей отсеяно, повторный прогон — 0 событий, `LAG = 0` по всем партициям |
-| Тесты | `ruff` без замечаний, `pytest` — 54 теста зелёные (3 пропущено), покрытие 73.5 % |
+| Тесты | `ruff` без замечаний, `pytest` — 63 теста: 60 зелёных (3 пропущено), покрытие 73.5 % |
 
 Адреса после запуска: API — <http://localhost:8000/docs>, Kafka UI — <http://localhost:8080>,
 Postgres — `localhost:5433`, Redis — `localhost:6379`.
@@ -216,7 +216,8 @@ python -m src.data.etl --step features --skip-validate
 python -m src.models.train
 python -m src.feature_store.materialize --observation-date 2011-09-01
 python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
-python -m scripts.demo            # smoke-демонстрация + reports/demo_report.json
+python -m scripts.demo            # smoke-демонстрация: JSON + HTML-отчёт в reports/
+python -m scripts.render_report --open   # пересобрать HTML из свежего JSON и открыть в браузере
 ```
 
 Полученные результаты (модель `logreg_20261203T0834`, out-of-time снапшот `2011-09-01`):
@@ -231,6 +232,14 @@ python -m scripts.demo            # smoke-демонстрация + reports/dem
 
 Полный отчёт демонстрации: `reports/demo_report.json` (health, метрики модели,
 предсказания с объяснениями, SLA-замер, журнал `ml.predictions`).
+
+Тот же отчёт в читаемом виде — `reports/demo_report.html`: KPI-карточки, диаграммы
+(метрики с базовым уровнем, матрица ошибок, вероятности клиентов против порога,
+вклады признаков, перцентили задержки), таблица предсказаний. Страница
+самодостаточная — стили и SVG внутри файла, ни интернета, ни внешних картинок
+не требуется; открывается двойным щелчком и печатается в PDF из браузера.
+Собирается автоматически в конце `python -m scripts.demo`
+(или отдельно: `python -m scripts.render_report`, `--open` — сразу открыть).
 
 Docker-путь (registry, API в контейнере, Kafka-стриминг) проверен отдельно — см. §7.
 
