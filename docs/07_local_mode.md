@@ -139,7 +139,7 @@ python -m pytest -q --no-cov          # быстрый прогон (локал�
 python -m pytest -q                   # с покрытием (порог 60 % из pyproject.toml)
 ```
 
-Факт: **63 теста: 60 зелёных, 3 пропущено, покрытие 73.5 %** (пропускаются parity-тесты:
+Факт: **67 тестов: 64 зелёных, 3 пропущено, покрытие 73.5 %** (пропускаются parity-тесты:
 в тестовой SQLite нет витрины `features.customer_snapshot`). Сквозной тест
 `tests/test_local_pipeline.py` (маркер `slow`) прогоняет на синтетическом CSV весь
 путь `raw → cleaned → features → validate → materialize → online` и проверяет

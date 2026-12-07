@@ -18,6 +18,7 @@ import argparse
 import html
 import io
 import json
+import math
 import sys
 import webbrowser
 from collections.abc import Sequence
@@ -26,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -259,6 +261,101 @@ def chart_latency(latency: dict[str, Any], target_ms: float = SLA_TARGET_MS) -> 
     return _fig_to_svg(fig)
 
 
+# ------------------------------------------------------------------ алгоритмы
+ALGO_LABELS = {"logreg": "логрегрессия", "lgbm": "LightGBM", "hgb": "HistGradientBoosting"}
+
+
+def _algorithm_rows(registry: Any) -> list[dict[str, Any]]:
+    """По одной строке на алгоритм из реестра: активная версия, иначе лучшая по PR-AUC.
+
+    В реестре лежит история обучения (несколько версий одного алгоритма), а в
+    отчёт нужны именно разные алгоритмы — поэтому версии схлопываются до одной
+    представительной строки с количеством версий.
+    """
+    versions = registry.get("versions") if isinstance(registry, dict) else None
+    if not isinstance(versions, list):
+        return []
+    best: dict[str, dict[str, Any]] = {}
+    counts: dict[str, int] = {}
+    for item in versions:
+        if not isinstance(item, dict):
+            continue
+        algorithm = str(item.get("algorithm") or "").strip()
+        metrics = item.get("metrics") if isinstance(item.get("metrics"), dict) else None
+        if not algorithm or not metrics or not _is_number(metrics.get("pr_auc")):
+            continue
+        counts[algorithm] = counts.get(algorithm, 0) + 1
+        candidate = {
+            "algorithm": algorithm,
+            "version": str(item.get("model_version") or "—"),
+            "metrics": metrics,
+            "threshold": item.get("decision_threshold"),
+            "is_active": bool(item.get("is_active")),
+        }
+        current = best.get(algorithm)
+        better = current is None or (
+            candidate["is_active"] and not current["is_active"]
+        ) or (
+            candidate["is_active"] == current["is_active"]
+            and float(candidate["metrics"]["pr_auc"]) > float(current["metrics"]["pr_auc"])
+        )
+        if better:
+            best[algorithm] = candidate
+    rows = [dict(row, n_versions=counts[row["algorithm"]]) for row in best.values()]
+    return sorted(rows, key=lambda row: float(row["metrics"]["pr_auc"]), reverse=True)
+
+
+def chart_algorithms(rows: Sequence[dict[str, Any]], base_rate: Any = None) -> str:
+    """PR-AUC и ROC-AUC по алгоритмам: видно, почему выбран победитель."""
+    if not rows:
+        return ""
+    fig, ax = plt.subplots(figsize=(9.6, 0.62 * len(rows) + 1.6))
+    y = np.arange(len(rows))[::-1]
+    pr_auc = [float(row["metrics"]["pr_auc"]) for row in rows]
+    roc_auc = [
+        float(row["metrics"]["roc_auc"]) if _is_number(row["metrics"].get("roc_auc"))
+        else float("nan")
+        for row in rows
+    ]
+    height = 0.34
+    ax.barh(y + height / 2, pr_auc, height=height, color=BLUE, alpha=0.9,
+            label="PR-AUC — точность на оттоках")
+    ax.barh(y - height / 2, roc_auc, height=height, color=PURPLE, alpha=0.9,
+            label="ROC-AUC — разделимость классов")
+    ax.set_yticks(y)
+    ax.set_yticklabels(
+        [
+            ALGO_LABELS.get(row["algorithm"], row["algorithm"])
+            + ("  ✓ в проде" if row["is_active"] else "")
+            for row in rows
+        ],
+        fontsize=9,
+    )
+    for tick, row in zip(ax.get_yticklabels(), rows, strict=True):
+        tick.set_color(INK if row["is_active"] else MUTED)
+        if row["is_active"]:
+            tick.set_fontweight("bold")
+    ax.set_xlim(0, 1.0)
+    ax.set_ylim(min(y) - 0.7, max(y) + 0.7)
+    ax.set_xlabel("значение метрики, 0…1", fontsize=9, color=MUTED)
+    _style_axes(ax)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2, fontsize=8.4, frameon=False)
+
+    for position, value in zip(y + height / 2, pr_auc, strict=True):
+        ax.text(value + 0.012, position, f"{value:.3f}", va="center", fontsize=8.8, color=INK)
+    for position, value in zip(y - height / 2, roc_auc, strict=True):
+        if not math.isnan(value):
+            ax.text(value + 0.012, position, f"{value:.3f}", va="center", fontsize=8.8,
+                    color=INK)
+
+    if _is_number(base_rate):
+        ax.axvline(float(base_rate), color=RED, linewidth=1.1, linestyle=":")
+        ax.annotate(f"доля оттока {float(base_rate):.3f}", xy=(float(base_rate), max(y) + 0.58),
+                    xytext=(5, 0), textcoords="offset points", fontsize=8.4, color=RED,
+                    va="center", ha="left")
+    return _fig_to_svg(fig)
+
+
 # --------------------------------------------------------------------- CSS
 CSS = """
 :root { color-scheme: light; }
@@ -381,6 +478,7 @@ def _uptime(seconds: Any) -> str:
 
 def _header(report: dict[str, Any], health: dict[str, Any], model: dict[str, Any]) -> str:
     version = model.get("model_version") or health.get("model_version") or "—"
+    algorithms = _algorithm_rows(report.get("registry"))
     chips = [
         ("API", report.get("base_url") or "—"),
         ("модель", version),
@@ -389,6 +487,8 @@ def _header(report: dict[str, Any], health: dict[str, Any], model: dict[str, Any
         ("фичи", health.get("feature_store") or "—"),
         ("хранилище", health.get("database") or "—"),
     ]
+    if len(algorithms) > 1:
+        chips.insert(3, ("алгоритмов в реестре", str(len(algorithms))))
     chip_html = "".join(
         f'<span class="chip">{_esc(name)}: <b>{_esc(value)}</b></span>' for name, value in chips
     )
@@ -476,6 +576,70 @@ def _section_model(model: dict[str, Any], metrics: dict[str, Any]) -> str:
     )
 
 
+def _section_algorithms(registry: Any, base_rate: Any = None) -> str:
+    """Сравнение всех обученных алгоритмов из реестра версий."""
+    rows = _algorithm_rows(registry)
+    if not rows:
+        return ""
+    total_versions = sum(row["n_versions"] for row in rows)
+    winner = next((row for row in rows if row["is_active"]), rows[0])
+    winner_name = ALGO_LABELS.get(winner["algorithm"], winner["algorithm"])
+
+    lead = (
+        f"В реестре <b>{total_versions}</b> версий обучения, ниже — по одной на каждый из "
+        f"<b>{len(rows)}</b> алгоритмов. Кандидаты обучаются на одних признаках и сравниваются "
+        "по PR-AUC на валидационном снапшоте, победитель затем проверяется на out-of-time "
+        f"месяце — тест в выборе не участвует. В проде сейчас <b>{_esc(winner['version'])}</b> "
+        f"({_esc(winner_name)})."
+    )
+
+    body: list[str] = []
+    for row in rows:
+        metrics = row["metrics"]
+        algorithm = ALGO_LABELS.get(row["algorithm"], row["algorithm"])
+        name = f"<b>{_esc(algorithm)}</b>" if row["is_active"] else _esc(algorithm)
+        status = ('<span class="badge low">в проде</span>' if row["is_active"]
+                  else '<span class="badge medium">кандидат</span>')
+        threshold = row["threshold"] if _is_number(row["threshold"]) else metrics.get("threshold")
+        body.append(
+            "<tr>"
+            f"<td>{name}"
+            f'<div class="note">{_esc(row["algorithm"])} · версий: {row["n_versions"]}</div></td>'
+            f'<td class="mono">{_esc(row["version"])}</td>'
+            f'<td class="mono">{_num(metrics.get("pr_auc"))}</td>'
+            f'<td class="mono">{_num(metrics.get("roc_auc"))}</td>'
+            f'<td class="mono">{_num(metrics.get("precision"), 3)}</td>'
+            f'<td class="mono">{_num(metrics.get("recall"), 3)}</td>'
+            f'<td class="mono">{_num(metrics.get("lift_at_10"), 3)}</td>'
+            f'<td class="mono">{_num(threshold)}</td>'
+            f"<td>{status}</td>"
+            "</tr>"
+        )
+
+    head = (
+        "<thead><tr><th>Алгоритм</th><th>Версия</th><th>PR-AUC</th><th>ROC-AUC</th>"
+        "<th>Precision</th><th>Recall</th><th>Lift@10 %</th><th>Порог</th>"
+        "<th>Статус</th></tr></thead>"
+    )
+    chart = _figure(
+        chart_algorithms(rows, base_rate),
+        "По каждому алгоритму — одна версия: активная, если она есть, иначе лучшая по "
+        "PR-AUC. Пунктир — доля оттока в тесте: столько даёт случайное угадывание по PR-AUC.",
+    )
+    note = (
+        '<p class="note">Метрики версий посчитаны на out-of-time снапшоте, порог у каждой '
+        "версии свой. Победитель выбран по PR-AUC на валидации, поэтому цифры на тесте — "
+        "запас качества, а не причина выбора. Версии-дубли одного алгоритма схлопнуты; "
+        "полная история — <code>GET /model/versions</code> и таблица "
+        "<code>ml.model_versions</code>.</p>"
+    )
+    return (
+        '<section id="algorithms"><h2>2. Сравнение алгоритмов</h2>'
+        f'<p class="lead">{lead}</p>{chart}'
+        f"<table>{head}<tbody>{''.join(body)}</tbody></table>{note}</section>"
+    )
+
+
 def _predictions_table(predictions: Sequence[dict[str, Any]]) -> str:
     rows: list[str] = []
     for item in predictions:
@@ -560,7 +724,7 @@ def _section_predictions(predictions: Sequence[dict[str, Any]]) -> str:
         + "</div>"
     )
     return (
-        '<section id="predictions"><h2>2. Предсказания и объяснения</h2>'
+        '<section id="predictions"><h2>3. Предсказания и объяснения</h2>'
         f'<p class="lead">{lead}</p>{_predictions_table(predictions)}{charts}</section>'
     )
 
@@ -599,7 +763,7 @@ def _section_latency(latency: dict[str, Any], batch: dict[str, Any]) -> str:
         "Перцентили времени ответа /predict против цели p95 < 100 мс.",
     )
     return (
-        '<section id="latency"><h2>3. Скорость отклика и батч</h2>'
+        '<section id="latency"><h2>4. Скорость отклика и батч</h2>'
         f'<p class="lead">{_esc(lead)}</p>{charts}{_facts(facts)}</section>'
     )
 
@@ -618,7 +782,7 @@ def _section_health(health: dict[str, Any]) -> str:
         ("Время работы", _uptime(health.get("uptime_seconds"))),
     ]
     return (
-        '<section id="health"><h2>4. Состояние сервиса</h2>'
+        '<section id="health"><h2>5. Состояние сервиса</h2>'
         '<p class="lead">Ответ GET /health в момент сборки отчёта: сервис поднят, модель '
         "активной версии загружена, фичи читаются из того же хранилища, что и в проде.</p>"
         f"{_facts(facts)}</section>"
@@ -632,6 +796,7 @@ def build_html(report: dict[str, Any], source: Path | None = None) -> str:
     metrics = model.get("metrics") if isinstance(model.get("metrics"), dict) else {}
     batch = report.get("batch") if isinstance(report.get("batch"), dict) else {}
     latency = report.get("latency") if isinstance(report.get("latency"), dict) else {}
+    registry = report.get("registry")
     predictions = [item for item in report.get("predictions") or [] if isinstance(item, dict)]
 
     stamp = datetime.now().astimezone().strftime("%d.%m.%Y %H:%M")
@@ -646,6 +811,7 @@ def build_html(report: dict[str, Any], source: Path | None = None) -> str:
         _header(report, health, model),
         _kpis(model, metrics, batch, latency),
         _section_model(model, metrics),
+        _section_algorithms(registry, metrics.get("base_rate")),
         _section_predictions(predictions),
         _section_latency(latency, batch),
         _section_health(health),

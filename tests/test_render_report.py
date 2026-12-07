@@ -96,6 +96,60 @@ REPORT = {
         "wall_ms": 46.06,
     },
     "latency": {"n": 106, "p50_ms": 77.51, "p95_ms": 107.42, "max_ms": 194.17},
+    "registry": {
+        "versions": [
+            {
+                "model_version": "logreg_test",
+                "algorithm": "logreg",
+                "trained_at": "2026-12-07T09:50:18Z",
+                "decision_threshold": 0.6033,
+                "is_active": True,
+                "metrics": {
+                    "pr_auc": 0.6444,
+                    "roc_auc": 0.7457,
+                    "precision": 0.6432,
+                    "recall": 0.5897,
+                    "lift_at_10": 1.583,
+                },
+            },
+            {
+                "model_version": "logreg_old",
+                "algorithm": "logreg",
+                "trained_at": "2026-12-03T08:25:00Z",
+                "decision_threshold": 0.6101,
+                "is_active": False,
+                "metrics": {"pr_auc": 0.6285, "roc_auc": 0.7321},
+            },
+            {
+                "model_version": "lgbm_20261203T0831",
+                "algorithm": "lgbm",
+                "trained_at": "2026-12-03T08:31:58Z",
+                "decision_threshold": 0.588,
+                "is_active": False,
+                "metrics": {
+                    "pr_auc": 0.6292,
+                    "roc_auc": 0.7399,
+                    "precision": 0.6172,
+                    "recall": 0.5714,
+                    "lift_at_10": 1.542,
+                },
+            },
+            {
+                "model_version": "hgb_20261203T0833",
+                "algorithm": "hgb",
+                "trained_at": "2026-12-03T08:33:26Z",
+                "decision_threshold": 0.571,
+                "is_active": False,
+                "metrics": {
+                    "pr_auc": 0.615,
+                    "roc_auc": 0.7269,
+                    "precision": 0.6009,
+                    "recall": 0.5583,
+                    "lift_at_10": 1.507,
+                },
+            },
+        ]
+    },
 }
 
 
@@ -107,16 +161,56 @@ def page() -> str:
 
 def test_page_has_all_sections_and_charts(page: str) -> None:
     assert page.startswith("<!DOCTYPE html>")
-    assert page.count("<svg") == 5  # качество, матрица ошибок, вероятности, вклады, SLA
+    # качество, матрица ошибок, алгоритмы, вероятности, вклады, SLA
+    assert page.count("<svg") == 6
     for marker in (
         "1. Качество модели out-of-time",
-        "2. Предсказания и объяснения",
-        "3. Скорость отклика и батч",
-        "4. Состояние сервиса",
+        "2. Сравнение алгоритмов",
+        "3. Предсказания и объяснения",
+        "4. Скорость отклика и батч",
+        "5. Состояние сервиса",
     ):
         assert marker in page
     assert "logreg_test" in page
     assert "0.7868" in page  # вероятность в таблице
+
+
+def test_algorithms_section_shows_every_algorithm(page: str) -> None:
+    assert "LightGBM" in page
+    assert "HistGradientBoosting" in page
+    assert "логрегрессия" in page
+    assert "lgbm_20261203T0831" in page
+    assert "hgb_20261203T0833" in page
+    # дубли одного алгоритма схлопнуты: старая версия логрегрессии осталась в реестре,
+    # но в таблицу не попала
+    assert "logreg_old" not in page
+    assert "версий: 2" in page
+
+
+def test_active_algorithm_is_marked(page: str) -> None:
+    assert "в проде" in page  # бейдж активной версии
+    assert "кандидат" in page  # остальные алгоритмы помечены как кандидаты
+
+
+def test_algorithms_section_is_optional() -> None:
+    page = render_report.build_html({"health": {"status": "ok"}})
+    assert "Сравнение алгоритмов" not in page
+    assert render_report._algorithm_rows({"versions": "oops"}) == []
+    assert render_report._algorithm_rows(None) == []
+
+
+def test_best_version_wins_when_algorithm_has_no_active_version() -> None:
+    registry = {
+        "versions": [
+            {"model_version": "lgbm_a", "algorithm": "lgbm", "is_active": False,
+             "metrics": {"pr_auc": 0.60}},
+            {"model_version": "lgbm_b", "algorithm": "lgbm", "is_active": False,
+             "metrics": {"pr_auc": 0.65}},
+        ]
+    }
+    page = render_report.build_html({"registry": registry})
+    assert "lgbm_b" in page
+    assert "lgbm_a" not in page
 
 
 def test_page_is_self_contained(page: str) -> None:

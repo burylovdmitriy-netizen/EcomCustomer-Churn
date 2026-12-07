@@ -100,6 +100,20 @@ def main(argv: list[str] | None = None) -> int:
             f"lift@10% {metrics.get('lift_at_10')}"
         )
 
+        # история версий: в отчёте показываем все обученные алгоритмы, а не только активный
+        versions = client.get("/model/versions")
+        if versions.status_code == 200:
+            rows = versions.json()
+            if isinstance(rows, list) and rows:
+                report["registry"] = {"versions": rows}
+                algorithms = sorted(
+                    {str(row.get("algorithm")) for row in rows if row.get("algorithm")}
+                )
+                print(
+                    f"\n=== /model/versions ===\n{len(rows)} версий, "
+                    f"алгоритмы: {', '.join(algorithms)}"
+                )
+
         customers = args.customers or _cached_customers(6)
         if not customers:
             print("\n[!] Нет клиентов для демонстрации: материализуйте кэш", file=sys.stderr)

@@ -188,6 +188,11 @@ python -m scripts.demo --repeat 60     # отчёт: reports/demo_report.json + 
 python -m scripts.render_report --open # HTML с диаграммами в браузере
 ```
 
+HTML-отчёт собирается из ответов API и содержит пять блоков: качество активной
+модели out-of-time, **сравнение алгоритмов** (PR-AUC/ROC-AUC по всем версиям из
+`GET /model/versions` — логрегрессия, LightGBM, HistGradientBoosting — с бейджем
+«в проде» у активной), предсказания с объяснениями, задержки и `/health`.
+
 **Проверка (фактические результаты этого прогона):**
 
 | Что | Ожидание | Факт |
@@ -719,6 +724,7 @@ docker compose ps
 | `tests/test_local_pipeline.py` | сквозной прогон: CSV → `raw` → `cleaned` → `features` → `validate` → кэш → parity offline/online | integration (slow) |
 | `tests/test_feature_parity.py` | offline vs online для 200 клиентов (`1e-6`), требует Redis | integration |
 | `tests/test_consumer.py` | идемпотентность: два одинаковых события → одна строка; битое событие → DLQ | integration |
+| `tests/test_render_report.py` | HTML-отчёт: секции и диаграммы, экранирование, самодостаточность, сравнение алгоритмов из реестра | unit |
 
 Запуск:
 
@@ -732,7 +738,7 @@ pytest -q --cov=src --cov=api --cov=streaming --cov-report=html
 (скриншот → в отчёт). Полезно добавить бейдж в README (опционально).
 
 Фактический прогон (Docker + локальный режим, покрытие считается `pytest -q`):
-**63 теста: 60 зелёных, 3 пропущено, покрытие 73.5 %** (порог 60 % в `pyproject.toml`).
+**67 тестов: 64 зелёных, 3 пропущено, покрытие 73.5 %** (порог 60 % в `pyproject.toml`).
 Пропускаются parity-тесты `tests/test_feature_parity.py`: они требуют настоящего Redis
 и уже посчитанной витрины `features.customer_snapshot` — в тестовой SQLite её нет.
 (`src/models/train.py` и `src/models/evaluate.py` покрываются ноутбуками 03–04,
