@@ -188,6 +188,21 @@ python -m scripts.demo --repeat 60     # отчёт: reports/demo_report.json + 
 python -m scripts.render_report --open # HTML с диаграммами в браузере
 ```
 
+### Word-версия итогового отчёта
+
+```powershell
+pip install python-docx                    # нужен только для генерации .docx
+python -m scripts.build_report_docx        # полная (12–15 стр.) + краткая (5–7 стр.)
+python -m scripts.build_report_docx --open # то же + открыть полную версию в Word
+python -m scripts.build_report_docx --author "Иванов И. И." --group "ИИ-24-1" --repo "https://…"
+```
+
+Результат — `reports/Retail_Churn_Radar_Report.docx` и
+`reports/Retail_Churn_Radar_Report_short.docx`. Цифры, таблица алгоритмов,
+матрица ошибок и задержки берутся из `reports/demo_report.json`, поэтому Word-версия
+не расходится с HTML-отчётом и API. Диаграммы рендерятся в `reports/report_assets/`.
+Без `--author`/`--group` на титуле остаются заглушки `[ФИО]` и `[группа]`.
+
 HTML-отчёт собирается из ответов API и содержит пять блоков: качество активной
 модели out-of-time, **сравнение алгоритмов** (PR-AUC/ROC-AUC по всем версиям из
 `GET /model/versions` — логрегрессия, LightGBM, HistGradientBoosting — с бейджем
@@ -200,7 +215,7 @@ HTML-отчёт собирается из ответов API и содержит
 | `raw.invoices` | 541 909 строк | 541 909 ✅ |
 | витрина | ≥ 2 даты наблюдения, churn rate 0.30–0.65 | 7 дат (2011-03-01 … 2011-09-01), 1 680 → 3 314 клиентов, churn rate 0.433–0.508 ✅ |
 | модель | PR-AUC > baseline, версия в реестре | `logreg_20261203T0834`, PR-AUC 0.644, ROC-AUC 0.746 ✅ |
-| порог | precision ≥ 0.60 при выбранном пороге | 0.6033 → precision 0.643, recall 0.590 ✅ |
+| порог | precision ≥ 0.70 при recall ≥ 0.65 | 0.6033 → precision 0.643, recall 0.590 ⚠️ разрыв зафиксирован в отчёте, §9 (арифметика, причины, решение) |
 | `/predict` p95 | < 100 мс | p50 35 мс, p95 80 мс ✅ |
 | `/predict/batch` | быстрее, чем N одиночных запросов | 18 клиентов за 49.5 мс (2.75 мс/клиент) ✅ |
 | объяснения | top-5 факторов с направлением | `recency_ratio` (+1.03), `tenure_days` (−0.89), `recency_days` (+0.87) ✅ |

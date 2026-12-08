@@ -153,7 +153,17 @@ def test_local_bus_sends_broken_event_to_dlq(seeded, tmp_path) -> None:
 def test_kafka_roundtrip_and_idempotency(seeded) -> None:
     """Kafka: 2 события × 2 отправки -> 2 applied + 2 duplicate, LAG = 0."""
     pytest.importorskip("confluent_kafka")
+    from confluent_kafka.admin import AdminClient
     from streaming.producer import KafkaSink, send_events
+
+    try:
+        metadata = AdminClient({"bootstrap.servers": settings.kafka_bootstrap}).list_topics(
+            timeout=5
+        )
+    except Exception as exc:  # noqa: BLE001 - нет брокера: тест не применим
+        pytest.skip(f"Kafka недоступна: {exc!r}")
+    if not metadata.topics:
+        pytest.skip("Kafka недоступна: брокер не отдал список топиков")
 
     try:
         sink = KafkaSink()
