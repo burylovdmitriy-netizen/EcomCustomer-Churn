@@ -6,6 +6,62 @@
 
 ---
 
+## Быстрый старт: локальный запуск со скачиванием данных (без Docker)
+
+Минимальный сценарий «скачал репозиторий → скачал данные → получил предсказание API».
+Docker, PostgreSQL, Redis и Kafka не нужны: хранилище — SQLite `data/local.db`,
+онлайн-фичи — файловый кэш `data/processed/feature_cache.json`.
+
+```powershell
+# 0. Код (или скачать ZIP и перейти в папку EcomCustomer-Churn-main)
+git clone https://github.com/burylovdmitriy-netizen/EcomCustomer-Churn.git
+cd EcomCustomer-Churn
+
+# 1. Окружение
+python -m venv .venv
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass   # если .ps1-скрипты заблокированы
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+
+# 2. Данные: UCI Online Retail -> data\raw\data.csv
+pip install kaggle
+#    токен: https://www.kaggle.com/settings -> API -> Create New Token,
+#    файл kaggle.json положить в %USERPROFILE%\.kaggle\kaggle.json
+.\scripts\download_data.ps1
+#    без Kaggle-токена: скачать датасет вручную (Kaggle carrie1/ecommerce-data или UCI)
+#    и положить CSV как data\raw\data.csv
+
+# 3. Пайплайн: raw -> cleaned -> features -> модель -> online-фичи
+python -m src.data.load_raw
+python -m src.data.etl --step clean
+python -m src.data.etl --step features --skip-validate
+python -m src.models.train
+python -m src.feature_store.materialize --observation-date 2011-09-01
+
+# 4. API (окно оставить открытым)
+python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+
+# 5. Во втором окне (venv активирован) — проверка
+python -m scripts.demo            # сквозной smoke-прогон, отчёт reports\demo_report.json
+curl.exe -s http://localhost:8000/health
+'{"customer_id": 17850}' | Set-Content -Encoding ascii predict.json
+curl.exe -s -X POST http://localhost:8000/predict -H "Content-Type: application/json" --data-binary "@predict.json"
+```
+
+Ожидаемые результаты на датасете Online Retail (out-of-time снапшот `2011-09-01`):
+
+- `raw → cleaned`: 541 909 строк сырья → 390 857 счетов, 4 334 клиента;
+- `features`: 7 дат наблюдения (2011-03-01 … 2011-09-01), снапшот/метки/training — по 18 266 строк;
+- `models/`: артефакт `logreg_*.joblib` + запись в реестре, PR-AUC 0.644 / ROC-AUC 0.746, порог 0.6033;
+- `GET /health` → `status: ok`; `POST /predict` для клиента 17850 → вероятность 0.667 (`high`), p95 < 100 мс.
+
+Дальше: Swagger UI — <http://localhost:8000/docs>; полный стек в Docker (PostgreSQL + Redis + Kafka +
+API в контейнере) — см. §6; автотесты — `ruff check .` и `pytest` (часть тестов пропускается,
+если не подняты Redis/Kafka).
+
+---
+
 ## 1. Ключевые параметры
 
 | Параметр | Значение |
@@ -24,7 +80,7 @@
 ## 2. Быстрый старт (инфраструктура)
 
 ```powershell
-cd "D:\final project"
+# из корня проекта (папка EcomCustomer-Churn), окружение из шага 1 верхнего раздела уже создано
 
 # 1. Виртуальное окружение
 python -m venv .venv
