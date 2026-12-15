@@ -1,12 +1,4 @@
-"""Файловый журнал сообщений: замена Kafka в локальном режиме (`docs/07_local_mode.md`).
-
-Контракт события тот же, что у Kafka-топика: `topic` / `key` / `value`, монотонный
-`offset` и коммит оффсета на группу. Семантика — at-least-once: consumer получает
-сообщения начиная с закоммиченного оффсета, поэтому падение процесса не «теряет» события.
-
-Чего здесь нет (и что честно указано в docs/07): партиций, ретенции и репликации.
-Файлы: `data/processed/local_bus/<topic>.jsonl` + `<group>.<topic>.offset.json`.
-"""
+"Файловый журнал сообщений: замена Kafka в локальном режиме."
 from __future__ import annotations
 
 import json
@@ -43,14 +35,12 @@ class LocalBus:
         self.root = Path(root) if root is not None else default_root()
         self.root.mkdir(parents=True, exist_ok=True)
 
-    # ------------------------------------------------------------- файлы и пути
     def topic_path(self, topic: str) -> Path:
         return self.root / f"{topic}.jsonl"
 
     def offset_path(self, topic: str, group: str) -> Path:
         return self.root / f"{group}.{topic}.offset.json"
 
-    # ---------------------------------------------------------------- producer
     def send(self, topic: str, key: bytes | str | None, value: bytes | str) -> int:
         """Дописывает сообщение в журнал, возвращает его offset."""
         key_bytes = key.encode("utf-8") if isinstance(key, str) else key
@@ -67,7 +57,6 @@ class LocalBus:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
         return offset
 
-    # ---------------------------------------------------------------- consumer
     def poll(self, topic: str, group: str, limit: int = 100) -> list[LocalMessage]:
         """Сообщения начиная с закоммиченного оффсета группы (не более `limit`)."""
         start = self.committed(topic, group)
@@ -104,7 +93,6 @@ class LocalBus:
             log.warning("offset file is broken", extra={"extra_fields": {"path": str(path)}})
             return 0
 
-    # ------------------------------------------------------------------ утилиты
     def _read(self, topic: str) -> list[dict[str, Any]]:
         path = self.topic_path(topic)
         if not path.exists():

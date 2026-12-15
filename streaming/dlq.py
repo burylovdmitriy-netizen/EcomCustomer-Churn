@@ -1,9 +1,4 @@
-"""Dead Letter Queue: упаковка и отправка сообщений, которые не удалось обработать.
-
-Контракт: в `retail.invoices.dlq` попадает исходный payload (как текст, base64 не нужен —
-события маленькие), текст ошибки, стадия, время и ключ. Такое сообщение можно разобрать
-вручную и переотправить в основной топик, ничего не потеряв.
-"""
+"Dead Letter Queue: упаковка и отправка сообщений, которые не удалось обработать."
 from __future__ import annotations
 
 import json
@@ -62,11 +57,7 @@ def send(
     stage: str = "consumer.process",
     event_id: str | None = None,
 ) -> bool:
-    """Пишет сообщение в DLQ. Возвращает True при успешной постановке в очередь.
-
-    Никогда не бросает исключение: сбой DLQ не должен останавливать consumer
-    (ошибка только логируется, оффсет всё равно коммитится — иначе будет вечный цикл).
-    """
+    "Пишет сообщение в DLQ. Возвращает True при успешной постановке в очередь."
     target = topic or settings.kafka_topic_dlq
     body = build_dlq_payload(raw, error, stage=stage, event_id=event_id)
     key_bytes = key.encode("utf-8") if isinstance(key, str) else key
@@ -84,16 +75,15 @@ def send(
             producer.produce(target, value=body, key=key_bytes, on_delivery=_on_delivery)
             producer.poll(0)
             return True
-        except Exception as exc:  # noqa: BLE001 - деградация вместо падения
+        except Exception as exc:  # noqa: BLE001 
             log.error("dlq unavailable", extra={"extra_fields": {"error": repr(exc)[:200]}})
             return False
-    except Exception as exc:  # noqa: BLE001 - деградация вместо падения
+    except Exception as exc:  # noqa: BLE001 
         log.error("dlq unavailable", extra={"extra_fields": {"error": repr(exc)[:200]}})
         return False
 
 
 def _on_delivery(err: Any, msg: Any) -> None:
-    """Колбэк доставки: только логирование."""
     if err is not None:
         log.error("dlq delivery failed", extra={"extra_fields": {"error": str(err)[:200]}})
         return

@@ -1,4 +1,4 @@
-"""Правила очистки: что отбрасывается, что попадает в возвраты (docs/04 §3.2)."""
+"""Правила очистки: что отбрасывается, что попадает в возвраты."""
 from __future__ import annotations
 
 import pandas as pd
@@ -29,17 +29,11 @@ def raw_frame() -> pd.DataFrame:
     return _raw(
         [
             {**common, "invoice_no": "100001", "stock_code": "85123A", "customer_id": 1},
-            # точный дубль предыдущей строки -> должен схлопнуться
             {**common, "invoice_no": "100001", "stock_code": "85123A", "customer_id": 1},
-            # отмена -> cleaned.returns, не продажи
             {**common, "invoice_no": "C100002", "stock_code": "85123A", "customer_id": 1},
-            # отрицательное количество -> возврат
             {**common, "invoice_no": "100003", "stock_code": "85123A", "customer_id": 2, "quantity": -1},
-            # нулевая цена -> отбрасывается
             {**common, "invoice_no": "100004", "stock_code": "85123A", "customer_id": 2, "unit_price": 0.0},
-            # служебный StockCode -> отбрасывается
             {**common, "invoice_no": "100005", "stock_code": "POST", "customer_id": 3},
-            # гостевая покупка без CustomerID -> отбрасывается
             {**common, "invoice_no": "100006", "stock_code": "85123A", "customer_id": None},
         ]
     )
@@ -60,7 +54,6 @@ def test_sales_and_returns_split(raw_frame: pd.DataFrame) -> None:
     assert len(returns) == 2
     assert set(returns["invoice_no"]) == {"C100002", "100003"}
     assert float(returns["refund_amount"].max()) == 10.0
-    # справочник клиентов строится по продажам: клиент 2 попал только в возвраты
     assert set(customers["customer_id"]) == {1}
 
 

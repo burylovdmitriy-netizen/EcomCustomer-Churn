@@ -1,8 +1,4 @@
-"""JSON-логи с request_id (НФТ-6: наблюдаемость).
-
-Формат строки: {"ts": ..., "level": ..., "logger": ..., "msg": ..., "request_id": ...}.
-Дополнительные поля передаются через `extra={"extra_fields": {...}}`.
-"""
+"JSON-логи с request_id (НФТ-6: наблюдаемость)."
 from __future__ import annotations
 
 import json

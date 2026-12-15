@@ -1,9 +1,4 @@
-"""Контракт события продажи `InvoiceEvent` (JSON, версия 1).
-
-Схема зафиксирована в `docs/04_data_layers.md` §6.2. `event_id` — детерминированный
-хеш натурального ключа строки: одно и то же событие, отправленное повторно (at-least-once),
-всегда даёт тот же `event_id`, поэтому consumer может отсекать дубли.
-"""
+"Контракт события продажи `InvoiceEvent` (JSON, версия 1)."
 from __future__ import annotations
 
 import hashlib

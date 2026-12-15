@@ -15,7 +15,6 @@ data/
 reports/
 notebooks/
 tests/
-docs/*.png
 
 # локальные БД и кэши
 *.db

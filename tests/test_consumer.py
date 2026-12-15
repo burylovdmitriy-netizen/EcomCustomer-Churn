@@ -1,9 +1,4 @@
-"""Тесты streaming-контракта: идемпотентность, DLQ, ручной коммит оффсета.
-
-Часть тестов работает на локальной шине (`streaming.local_bus`) и SQLite — это
-проверка логики consumer'а без Kafka. Отдельный тест помечен `integration` и
-идёт в настоящий Kafka (`localhost:9094`), если брокер доступен.
-"""
+"Тесты streaming-контракта: идемпотентность, DLQ, ручной коммит оффсета."
 from __future__ import annotations
 
 from datetime import date
@@ -80,21 +75,21 @@ def test_apply_event_is_idempotent(seeded) -> None:
         f"SELECT * FROM {_table('features', 'customer_realtime')} WHERE customer_id = :cid",
         {"cid": int(event.customer_id)},
     )
-    assert realtime["orders_30d"] == 1  # INV1 от 2011-02-10
-    assert realtime["orders_90d"] == 2  # INV0 + INV1
+    assert realtime["orders_30d"] == 1
+    assert realtime["orders_90d"] == 2
     assert float(realtime["revenue_90d"]) == pytest.approx(40.0)
     assert realtime["last_event_id"] == event.event_id
 
 
 def test_windows_default_to_event_date(seeded) -> None:
     """Без `as_of` окна считаются на дату события, а не на «сегодня» (иначе нули)."""
-    event = _events(seeded, 1)[0]  # customer 1, INV0 от 2011-01-10
+    event = _events(seeded, 1)[0]
 
     result = apply_event(event, redis=None)
 
     assert result["status"] == "applied"
-    assert result["orders_30d"] == 1  # INV0
-    assert result["orders_90d"] == 1  # INV1 (2011-02-10) ещё «в будущем»
+    assert result["orders_30d"] == 1
+    assert result["orders_90d"] == 1
     assert result["revenue_90d"] == pytest.approx(20.0)
     assert result["last_order_at"].startswith("2011-01-10")
 
@@ -131,7 +126,6 @@ def test_local_bus_roundtrip(seeded, tmp_path) -> None:
     assert bus.committed(settings.kafka_topic_invoices, settings.kafka_group_features) == len(events)
     assert bus.stats(settings.kafka_topic_dlq)["messages"] == 0
 
-    # повторный запуск не переобрабатывает закоммиченные события (at-least-once)
     again = run_local(bus=bus, redis=None)
     assert again["processed"] + again["duplicates"] == 0
 
@@ -160,14 +154,14 @@ def test_kafka_roundtrip_and_idempotency(seeded) -> None:
         metadata = AdminClient({"bootstrap.servers": settings.kafka_bootstrap}).list_topics(
             timeout=5
         )
-    except Exception as exc:  # noqa: BLE001 - нет брокера: тест не применим
+    except Exception as exc:  # noqa: BLE001 
         pytest.skip(f"Kafka недоступна: {exc!r}")
     if not metadata.topics:
         pytest.skip("Kafka недоступна: брокер не отдал список топиков")
 
     try:
         sink = KafkaSink()
-    except Exception as exc:  # noqa: BLE001 - нет брокера: тест не применим
+    except Exception as exc:  # noqa: BLE001 
         pytest.skip(f"Kafka недоступна: {exc!r}")
 
     events = _events(seeded, 2)

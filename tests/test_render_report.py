@@ -161,7 +161,6 @@ def page() -> str:
 
 def test_page_has_all_sections_and_charts(page: str) -> None:
     assert page.startswith("<!DOCTYPE html>")
-    # качество, матрица ошибок, алгоритмы, вероятности, вклады, SLA
     assert page.count("<svg") == 6
     for marker in (
         "1. Качество модели out-of-time",
@@ -172,7 +171,7 @@ def test_page_has_all_sections_and_charts(page: str) -> None:
     ):
         assert marker in page
     assert "logreg_test" in page
-    assert "0.7868" in page  # вероятность в таблице
+    assert "0.7868" in page
 
 
 def test_algorithms_section_shows_every_algorithm(page: str) -> None:
@@ -181,15 +180,13 @@ def test_algorithms_section_shows_every_algorithm(page: str) -> None:
     assert "логрегрессия" in page
     assert "lgbm_20261203T0831" in page
     assert "hgb_20261203T0833" in page
-    # дубли одного алгоритма схлопнуты: старая версия логрегрессии осталась в реестре,
-    # но в таблицу не попала
     assert "logreg_old" not in page
     assert "версий: 2" in page
 
 
 def test_active_algorithm_is_marked(page: str) -> None:
-    assert "в проде" in page  # бейдж активной версии
-    assert "кандидат" in page  # остальные алгоритмы помечены как кандидаты
+    assert "в проде" in page
+    assert "кандидат" in page
 
 
 def test_algorithms_section_is_optional() -> None:

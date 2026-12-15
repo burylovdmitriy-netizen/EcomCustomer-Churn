@@ -1,8 +1,4 @@
-"""Метрики качества, подбор порога и артефакты отчёта (Блок 3.2).
-
-Главные метрики: PR-AUC (устойчива к дисбалансу), Precision/Recall при рабочем
-пороге, Lift@10% (сколько оттока ловим в топ-10% риска), Brier (калибровка).
-"""
+"Метрики качества, подбор порога и артефакты отчёта (Блок 3.2)."
 from __future__ import annotations
 
 import json
@@ -62,13 +58,7 @@ def tune_threshold(
     precision_floor: float | None = None,
     min_recall: float | None = None,
 ) -> tuple[float, dict[str, float]]:
-    """Рабочий порог под бизнес-требования.
-
-    Приоритеты:
-    1. precision >= floor И recall >= min_recall -> максимум recall (ловим больше);
-    2. иначе recall >= min_recall -> максимум precision (не размываем кампанию);
-    3. иначе максимум F1 (если требования недостижимы — честно фиксируем это).
-    """
+    "Рабочий порог под бизнес-требования."
     floor = settings.precision_floor if precision_floor is None else precision_floor
     recall_target = settings.target_recall if min_recall is None else min_recall
     grid = np.unique(np.round(np.quantile(proba, np.linspace(0.02, 0.98, 200)), 4))

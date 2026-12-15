@@ -1,15 +1,4 @@
-"""Демонстрация работоспособности сервиса: health -> model -> predict -> batch -> SLA.
-
-Запуск (сервис уже поднят):
-    python -m scripts.demo
-    python -m scripts.demo --repeat 200 --customers 13085 14646 15311
-    python -m scripts.demo --open          # то же + открыть HTML-отчёт в браузере
-
-Скрипт сам выбирает «рискованных» и «спокойных» клиентов из материализованного
-кэша, поэтому работает без ручной подготовки данных. Итог пишется дважды:
-reports/demo_report.json (машинный формат) и reports/demo_report.html
-(читаемый отчёт с диаграммами, см. scripts/render_report.py).
-"""
+"Демонстрация работоспособности сервиса: health -> model -> predict -> batch -> SLA."
 from __future__ import annotations
 
 import argparse
@@ -27,7 +16,6 @@ if hasattr(sys.stdout, "reconfigure"):
 
 
 def _cached_customers(limit: int = 6) -> list[int]:
-    """Берёт крайние по recency клиентов из кэша: высокий и низкий риск."""
     path = settings.cache_path
     if not path.exists():
         return []
@@ -100,7 +88,6 @@ def main(argv: list[str] | None = None) -> int:
             f"lift@10% {metrics.get('lift_at_10')}"
         )
 
-        # история версий: в отчёте показываем все обученные алгоритмы, а не только активный
         versions = client.get("/model/versions")
         if versions.status_code == 200:
             rows = versions.json()
@@ -181,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
 
             html_path = render_report.render(args.report, open_browser=args.open_report)
             print(f"HTML-версия отчёта: {html_path}")
-        except Exception as error:  # HTML не должен ронять саму демонстрацию
+        except Exception as error:
             print(f"[!] HTML-отчёт не собран: {error}", file=sys.stderr)
     return 0
 

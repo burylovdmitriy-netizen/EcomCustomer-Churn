@@ -1,12 +1,4 @@
-"""Point-in-time признаки `features.customer_snapshot` и метки `features.customer_labels`.
-
-Правило №1 (защита от утечки): агрегаты считаются строго по данным
-ДО `observation_date` — окно `[observation_date - N дней; observation_date)`.
-Метка смотрит строго ПОСЛЕ: окно `(observation_date; observation_date + horizon]`.
-
-Эквивалент SQL-функций `features.fn_build_customer_snapshot` / `fn_build_labels`
-из `sql/layers.sql`, но на pandas — чтобы пайплайн работал и без PostgreSQL.
-"""
+"Point-in-time признаки `features.customer_snapshot` и метки `features.customer_labels`."
 from __future__ import annotations
 
 from datetime import date
@@ -20,7 +12,6 @@ from src.logging_conf import get_logger
 
 log = get_logger("src.features.snapshot")
 
-#: колонки витрины `features.ml_training_set` (порядок как в sql/schema.sql)
 FEATURE_COLUMNS = [
     "recency_days",
     "tenure_days",
@@ -57,7 +48,6 @@ NUMERIC_FEATURES = [c for c in FEATURE_COLUMNS if c != "country"]
 CATEGORICAL_FEATURES = ["country"]
 ENRICHED_FEATURES = ["market_price_gap", "top_category", "top_category_share", "categories_diversity"]
 
-#: производные признаки (считаются из базовых в одном месте -> parity train/serve)
 DERIVED_FEATURES = [
     "recency_ratio",
     "invoices_ratio_30_90",
@@ -68,10 +58,7 @@ DERIVED_FEATURES = [
 
 
 def add_derived_features(frame: pd.DataFrame) -> pd.DataFrame:
-    """Доменные отношения: «просроченность», интенсивность, доля активных дней.
-
-    Вызывается и при обучении, и при инференсе — иначе появится train/serve skew.
-    """
+    "Доменные отношения: «просроченность», интенсивность, доля активных дней."
     out = frame.copy()
     out["recency_ratio"] = out["recency_days"] / (out["avg_days_between_orders"].fillna(0) + 1.0)
     out["invoices_ratio_30_90"] = out["n_invoices_30d"] / (out["n_invoices_90d"].fillna(0) + 1.0)
@@ -89,12 +76,6 @@ def _as_date(value: date | str) -> pd.Timestamp:
 
 
 def _naive_invoice_date(series: pd.Series) -> pd.Series:
-    """`invoice_date` без tz-метки.
-
-    PostgreSQL хранит колонку как `timestamptz`, поэтому чтение возвращает
-    tz-aware значения, а `observation_date` — naive `pd.Timestamp`: сравнение
-    падало с `Invalid comparison between dtype=datetime64[us, UTC] and Timestamp`.
-    """
     stamps = pd.to_datetime(series)
     if getattr(stamps.dtype, "tz", None) is not None:
         stamps = stamps.dt.tz_convert("UTC").dt.tz_localize(None)
@@ -124,7 +105,6 @@ def load_cleaned_returns() -> pd.DataFrame:
 
 
 def _per_invoice(invoices: pd.DataFrame) -> pd.DataFrame:
-    """Свёртка строк в счета: сумма, число позиций, дата."""
     return (
         invoices.groupby(["customer_id", "invoice_no"], observed=True)
         .agg(
@@ -142,7 +122,6 @@ def _stats_between(
     start: pd.Timestamp,
     end: pd.Timestamp,
 ) -> pd.DataFrame:
-    """Агрегаты клиента по окну `[start; end)`: счета, выручка, позиции, SKU."""
     inv_window = per_invoice[(per_invoice["date"] >= start) & (per_invoice["date"] < end)]
     line_window = invoices[(invoices["invoice_date"] >= start) & (invoices["invoice_date"] < end)]
     grouped_inv = inv_window.groupby("customer_id", observed=True)
@@ -162,7 +141,6 @@ def _stats_between(
 
 
 def _window_sum(returns: pd.DataFrame, window: tuple[pd.Timestamp, pd.Timestamp], column: str) -> pd.Series:
-    """Сумма по окну из таблицы возвратов (пустая серия, если данных нет)."""
     if returns.empty:
         return pd.Series(dtype="float64")
     start, end = window
@@ -171,7 +149,6 @@ def _window_sum(returns: pd.DataFrame, window: tuple[pd.Timestamp, pd.Timestamp]
 
 
 def _window_cancels(returns: pd.DataFrame, window: tuple[pd.Timestamp, pd.Timestamp]) -> pd.Series:
-    """Число отмен (InvoiceNo с префиксом C) в окне."""
     if returns.empty:
         return pd.Series(dtype="int64")
     start, end = window
@@ -316,7 +293,7 @@ def build_training_set(
     )
     try:
         enriched = read_table("enriched", "customer_features")
-    except Exception:  # noqa: BLE001 - таблицы может не быть до скрапинга
+    except Exception:  # noqa: BLE001 
         enriched = pd.DataFrame()
     if not enriched.empty:
         frame = frame.merge(
@@ -369,8 +346,6 @@ def build_features_for_dates(dates: list[date]) -> dict[str, float]:
         )
         details: dict[str, object] = {"rows": len(training), "dates": [str(d) for d in dates]}
         if is_view("features", "ml_training_set"):
-            # PostgreSQL: витрина — VIEW над snapshot/labels/enriched (sql/schema.sql),
-            # писать в неё нельзя (pandas смог бы только DROP VIEW) — данные уже в слое
             run.rows_written = len(training)
             details["target"] = "view"
         else:
@@ -383,12 +358,6 @@ def build_features_for_dates(dates: list[date]) -> dict[str, float]:
 
 
 def _nullable_cells(frame: pd.DataFrame) -> pd.DataFrame:
-    """NaN -> None в «пустых» float-колонках.
-
-    `write_df(..., if_exists="truncate")` пишет в таблицу из `sql/schema.sql`,
-    где `days_to_next_purchase` — `integer`: NaN psycopg отправляет как `'NaN'::float8`
-    и PostgreSQL не может привести его к целому. None уходит как NULL.
-    """
     out = frame.copy()
     for column in out.columns:
         if out[column].dtype.kind == "f" and out[column].isna().any():
@@ -397,19 +366,15 @@ def _nullable_cells(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def _replace_dates(frame: pd.DataFrame, schema: str, name: str) -> int:
-    """Заменяет строки указанных observation_date, сохраняя остальные даты."""
     dates = sorted({str(d) for d in frame["observation_date"].unique()})
     try:
         existing = read_table(schema, name)
-    except Exception:  # noqa: BLE001 - первой сборки таблицы ещё нет
+    except Exception:  # noqa: BLE001 
         existing = pd.DataFrame()
     if not existing.empty:
         existing = existing[~existing["observation_date"].astype(str).isin(dates)]
-        # служебные колонки DDL (built_at default now()) в кадре не нужны: иначе
-        # concat добавит их со значениями NaN и INSERT упадёт на NOT NULL
         existing = existing.drop(columns=[c for c in ("built_at",) if c in existing.columns])
         frame = pd.concat([existing, frame], ignore_index=True)
-    # truncate: таблица из sql/schema.sql остаётся с PK и CHECK (replace её роняет)
     return write_df(_nullable_cells(frame), schema, name, if_exists="truncate")
 
 

@@ -1,7 +1,7 @@
 name: churn-radar
 
 # Инфраструктура проекта. Приложение (api / producer / consumer) добавляется
-# в deployment/docker-compose.app.yml на шаге 12 инструкции (docs/05_runbook.md).
+# в deployment/docker-compose.app.yml.
 # Start:  docker compose up -d
 # Stop:   docker compose down
 # Reset:  docker compose down -v   (удаляет данные!)

@@ -1,8 +1,4 @@
-"""Локальные объяснения предсказания: топ-K вклад признаков (Блок 3.3).
-
-TreeSHAP для LightGBM (`pred_contrib=True`), коэффициенты для логрегрессии.
-One-hot колонки агрегируются обратно в исходный признак (`country_*` -> `country`).
-"""
+"Локальные объяснения предсказания: топ-K вклад признаков (Блок 3.3)."
 from __future__ import annotations
 
 import numpy as np
@@ -13,7 +9,6 @@ from src.logging_conf import get_logger
 
 log = get_logger("src.models.explain")
 
-#: человекочитаемые названия признаков для UI и отчёта
 FEATURE_LABELS = {
     "recency_days": "давность последней покупки, дней",
     "tenure_days": "стаж клиента, дней",
@@ -53,10 +48,6 @@ FEATURE_LABELS = {
 
 
 def _base_name(column: str, features: list[str]) -> str:
-    """Возвращает исходный признак для колонки пайплайна.
-
-    `num__recency_days` -> `recency_days`, `country_Germany` -> `country`.
-    """
     name = column.split("__", 1)[1] if "__" in column else column
     if name in features:
         return name
@@ -67,17 +58,16 @@ def _base_name(column: str, features: list[str]) -> str:
 
 
 def _contributions(payload: dict, row: pd.DataFrame) -> tuple[np.ndarray, list[str]]:
-    """Вклад признаков в логит: SHAP для деревьев, coef*x для линейных моделей."""
     pipeline = payload["model"]
     transformer = pipeline.named_steps["prep"]
     estimator = pipeline.named_steps["model"]
     matrix = transformer.transform(row)
     names = list(transformer.get_feature_names_out())
 
-    if hasattr(estimator, "booster_"):  # LightGBM
+    if hasattr(estimator, "booster_"):
         contrib = estimator.predict(matrix, pred_contrib=True)
         return np.asarray(contrib)[0][:-1], names
-    if hasattr(estimator, "get_booster"):  # XGBoost
+    if hasattr(estimator, "get_booster"):
         contrib = estimator.get_booster().predict(matrix, pred_contribs=True)
         return np.asarray(contrib)[0][:-1], names
     if hasattr(estimator, "coef_"):
@@ -93,8 +83,6 @@ def top_features(payload: dict, features_row: dict, k: int | None = None) -> lis
     k = k or 5
     features = payload["features"]
     row = pd.DataFrame([{name: features_row.get(name) for name in features}])
-    # категориальные колонки определяем по списку, а не по dtype: в pandas 3
-    # строки имеют dtype "str", и проверка на object их пропускает
     categorical = [c for c in features if c in CATEGORICAL_FEATURES]
     numeric = [c for c in features if c not in categorical]
     for column in categorical:
@@ -105,7 +93,7 @@ def top_features(payload: dict, features_row: dict, k: int | None = None) -> lis
 
     try:
         values, names = _contributions(payload, row)
-    except Exception as exc:  # noqa: BLE001 - объяснение не должно ломать инференс
+    except Exception as exc:  # noqa: BLE001 
         log.warning("explain failed", extra={"extra_fields": {"error": repr(exc)}})
         return []
 
@@ -128,7 +116,6 @@ def top_features(payload: dict, features_row: dict, k: int | None = None) -> lis
 
 
 def _to_python(value: object) -> float | int | str | None:
-    """numpy-скаляры -> Python-типы (Pydantic не принимает numpy напрямую)."""
     if isinstance(value, np.integer):
         return int(value)
     if isinstance(value, np.floating):

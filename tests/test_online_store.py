@@ -51,7 +51,6 @@ def test_cache_lookup_casts_numeric(cache_file: Path) -> None:
     assert features["recency_days"] == pytest.approx(57.0)
     assert features["country"] == "United Kingdom"
     assert features["observation_date"] == "2011-09-01"
-    # производные признаки считаются тем же кодом, что и при обучении
     assert "recency_ratio" in features
     assert isinstance(features["recency_ratio"], float)
 

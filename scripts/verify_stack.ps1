@@ -379,7 +379,7 @@ if ($script:failures.Count -eq 0) {
 Write-Host ("ИТОГ: проверок $total, пройдено $($script:passed), пропущено $($script:skipped), провалено " + $script:failures.Count) -ForegroundColor Red
 foreach ($failure in $script:failures) { Write-Host ("  - " + $failure) -ForegroundColor Red }
 Write-Host ""
-Write-Host "Подсказки по починке — docs/05_runbook.md, раздел диагностики." -ForegroundColor Yellow
+Write-Host "Подсказки по починке — сообщения об ошибках выше и логи контейнеров: docker compose logs <сервис>." -ForegroundColor Yellow
 exit 1
 
 

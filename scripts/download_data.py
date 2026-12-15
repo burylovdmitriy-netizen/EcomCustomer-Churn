@@ -1,13 +1,4 @@
-"""Скачивание датасета Online Retail (UCI) и подготовка `data/raw/data.csv`.
-
-Кросс-платформенная замена `scripts/download_data.ps1`: тот же результат,
-но работает и в Linux/CI. Датасет — public domain (CC0), файл ~5 МБ.
-
-Запуск:
-    python -m scripts.download_data            # скачать и конвертировать
-    python -m scripts.download_data --force    # перекачать архив
-    python -m scripts.download_data --keep-xlsx
-"""
+"Скачивание датасета Online Retail (UCI) и подготовка `data/raw/data.csv`."
 from __future__ import annotations
 
 import argparse

@@ -1,9 +1,4 @@
-"""Режимы записи `src.db.write_df`: truncate/append и деградация в SQLite.
-
-`truncate` нужен, чтобы не терять DDL из `sql/schema.sql` (`bigserial`, `CHECK`,
-`UNIQUE`, индексы). В SQLite своей схемы нет — режим обязан деградировать до
-`replace`, а не падать.
-"""
+"Режимы записи `src.db.write_df`: truncate/append и деградация в SQLite."
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -20,7 +15,6 @@ PROBE_TABLES = ("write_probe", "write_probe_append")
 
 @pytest.fixture(autouse=True)
 def _drop_probe_tables() -> Iterator[None]:
-    """Убирает служебные таблицы: тест не должен оставлять мусор в БД."""
     yield
     with get_engine().begin() as conn:
         for name in PROBE_TABLES:

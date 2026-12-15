@@ -1,12 +1,4 @@
-"""Проверки качества данных (docs/04_data_layers.md §7).
-
-Возвращает ненулевой код, если хоть одна проверка провалилась — так ETL
-не может «тихо» испортить витрину.
-
-Запуск:
-    python -m src.data.validate            # все проверки
-    python -m src.data.validate --json     # результат в reports/dq_report.json
-"""
+"Проверки качества данных."
 from __future__ import annotations
 
 import argparse

@@ -7,7 +7,6 @@ from src.feature_store.materialize import purge_other_dates
 
 
 class _Pipeline:
-    """Мини-двойник redis-пайплайна: только `hget` + `execute`."""
 
     def __init__(self, data: dict[str, dict[str, str]]) -> None:
         self.data = data
@@ -27,7 +26,6 @@ class _Pipeline:
 
 
 class _FakeRedis:
-    """Мини-двойник Redis: `scan_iter`, `pipeline`, `delete`."""
 
     def __init__(self, data: dict[str, dict[str, str]]) -> None:
         self.data = data
@@ -59,7 +57,6 @@ def test_purge_removes_keys_of_other_dates() -> None:
 
     assert removed == 1
     assert client.deleted == ["fs:cust:2"]
-    # realtime-хэш consumer'а (без observation_date) остаётся на месте
     assert set(data) == {"fs:cust:1", "fs:cust:3"}
 
 

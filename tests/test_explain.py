@@ -50,7 +50,7 @@ def test_top_features_use_base_names_and_labels(artifact: dict) -> None:
 
     assert len(top) == 3
     names = {item["feature"] for item in top}
-    assert names == set(FEATURES)  # country_* агрегирован обратно в country
+    assert names == set(FEATURES)
     assert all(item["label"] for item in top)
     assert all(item["direction"] in {"риск ↑", "риск ↓"} for item in top)
     assert isinstance(top[0]["impact"], float)

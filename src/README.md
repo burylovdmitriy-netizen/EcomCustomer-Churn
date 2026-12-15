@@ -1,6 +1,5 @@
 # Код проекта (карта модулей)
 
-Документация в `docs/`, инструкция по этапам — `docs/05_runbook.md`.
 Здесь зафиксированы контракты модулей, чтобы реализация и документация не расходились.
 
 ```
@@ -11,7 +10,7 @@ src/
 ├── data/
 │   ├── load_raw.py        # CSV/XLSX -> raw.invoices + audit.load_runs
 │   ├── etl.py             # CLI: --step clean|features|enriched|all
-│   └── validate.py        # data quality checks (docs/04, раздел 7)
+│   └── validate.py        # data quality checks
 ├── features/
 │   └── snapshot.py        # point-in-time снапшот, метки, витрина, производные признаки
 ├── models/

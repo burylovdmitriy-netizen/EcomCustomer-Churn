@@ -1,14 +1,4 @@
-"""Обучение модели оттока: кандидаты, кросс-валидация, порог, реестр (Блок 3).
-
-Схема: обучение на снапшоте A (2011-06-01), проверка на out-of-time снапшоте B
-(2011-09-01). Кандидаты сравниваются по PR-AUC на кросс-валидации внутри A,
-порог подбирается по OOF-предсказаниям, метрики пишутся в реестр.
-
-Запуск:
-    python -m src.models.train                 # 3 кандидата, 5 фолдов
-    python -m src.models.train --trials 30     # + Optuna для LightGBM
-    python -m src.models.train --select logreg --no-register
-"""
+"Обучение модели оттока: кандидаты, кросс-валидация, порог, реестр (Блок 3)."
 from __future__ import annotations
 
 import argparse
@@ -113,12 +103,7 @@ def oof_predictions(
     folds: int = 5,
     groups: pd.Series | None = None,
 ) -> np.ndarray:
-    """Out-of-fold вероятности.
-
-    Если переданы `groups` (customer_id), используется StratifiedGroupKFold:
-    один клиент не попадает одновременно в train и validation — иначе метрика
-    завышается, потому что снапшоты одного клиента почти дубликаты.
-    """
+    "Out-of-fold вероятности."
     oof = np.zeros(len(y), dtype="float64")
     if groups is not None:
         from sklearn.model_selection import StratifiedGroupKFold
@@ -176,17 +161,7 @@ def train_and_register(
     train_date: str | None = None,
     test_date: str | None = None,
 ) -> dict:
-    """Полный цикл: данные -> кандидаты -> выбор -> порог -> тест -> реестр.
-
-    Кандидаты сравниваются на **последней обучающей дате** (time-based validation):
-    обучаем на более ранних снапшотах, валидируем на самом свежем, который
-    всё ещё раньше теста. Это честнее случайной кросс-валидации: модель
-    проверяется на будущем, а не на «соседних» строках.
-
-    `train_date` — верхняя граница обучающей истории (включительно), `test_date` —
-    out-of-time срез. По умолчанию `test_date` берётся из `OBSERVATION_DATE_TEST`,
-    а `train_date` не ограничивает историю (используются все срезы раньше теста).
-    """
+    "Полный цикл: данные -> кандидаты -> выбор -> порог -> тест -> реестр."
     frame = ds.load_training_set()
     test_date = test_date or settings.observation_date_test.isoformat()
     test_frame = frame[frame["observation_date"] == test_date]
@@ -196,8 +171,6 @@ def train_and_register(
             f"В витрине нет тестовой даты {test_date}; есть: {dates}. "
             "Выполните python -m src.data.etl --step features"
         )
-    # `train_date` — верхняя граница обучающей истории (включительно): срезы
-    # позже неё не участвуют ни в fit, ни в валидации, тест берётся отдельно.
     train_frame = frame[frame["observation_date"] < test_date]
     if train_date:
         train_frame = train_frame[train_frame["observation_date"] <= train_date]
@@ -263,7 +236,6 @@ def train_and_register(
     best_name = max(scores, key=lambda key: scores[key]["val_pr_auc"])
     threshold = float(scores[best_name]["val_threshold"])
 
-    # финальная модель учится на ВСЕХ обучающих датах (fit + validation), тест не участвует
     train_ds = ds.to_dataset(train_frame, columns)
     _, train_ds = ds.winsorize(fit_ds, train_ds)
     best_pipeline = clone(candidates[best_name]).fit(train_ds.X, train_ds.y)
@@ -291,9 +263,6 @@ def train_and_register(
     }
     artifact = registry.save_artifact(version, payload)
     if register:
-        # В реестре колонка `observation_date_train` объявлена как date, поэтому
-        # пишем самый ранний обучающий срез; полный диапазон остаётся в артефакте
-        # (`payload["observation_date_train"]`) и в отчёте метрик.
         registry.register(
             version=version,
             algorithm=best_name,

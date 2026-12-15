@@ -1,9 +1,4 @@
-"""Чтение витрины `features.ml_training_set` и подготовка матриц X/y.
-
-Ключевая идея: снапшот уже «заморожен» на дату наблюдения, поэтому сплит
-делается по `observation_date` — out-of-time. Никаких случайных перемешиваний
-между датами: тест всегда позже обучения.
-"""
+"Чтение витрины `features.ml_training_set` и подготовка матриц X/y."
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -101,11 +96,7 @@ def split_by_observation_date(
     train_date: str | None = None,
     test_date: str | None = None,
 ) -> tuple[Dataset, Dataset]:
-    """Делит витрину на train и out-of-time test по датам наблюдения.
-
-    По умолчанию train — все даты раньше `OBSERVATION_DATE_TEST` (бэкфилл-панель),
-    test — сама тестовая дата. Явные `train_date`/`test_date` фиксируют одну дату.
-    """
+    "Делит витрину на train и out-of-time test по датам наблюдения."
     test_date = test_date or settings.observation_date_test.isoformat()
     dates = sorted(frame["observation_date"].astype(str).unique())
     if test_date not in dates:

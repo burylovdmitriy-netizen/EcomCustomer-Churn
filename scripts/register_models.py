@@ -1,19 +1,4 @@
-"""Синхронизация реестра моделей с артефактами `models/*.joblib`.
-
-Зачем нужен: артефакты обучаются на хосте (локальный режим, SQLite), а API в
-Docker-режиме читает реестр `ml.model_versions` из PostgreSQL. Скрипт переносит
-метаданные обученных моделей в текущую БД без переобучения — реестр остаётся
-источником правды в обоих режимах.
-
-Запуск:
-    python -m scripts.register_models                       # все артефакты в models/
-    python -m scripts.register_models --activate logreg_20261203T0834
-    python -m scripts.register_models --dry-run             # только показать, что будет
-
-В compose (после `docker compose ... up -d`):
-    docker compose -f docker-compose.yml -f deployment/docker-compose.app.yml \
-        run --rm registry
-"""
+"Синхронизация реестра моделей с артефактами `models/*.joblib`."
 from __future__ import annotations
 
 import argparse
@@ -29,10 +14,9 @@ from src.models import registry
 
 
 def _read_artifact(path: Path) -> dict[str, Any] | None:
-    """Читает joblib-артефакт; возвращает None, если формат неожиданный."""
     try:
         payload = joblib.load(path)
-    except Exception as exc:  # noqa: BLE001 - битый файл не должен ронять синхронизацию
+    except Exception as exc:  # noqa: BLE001 
         print(f"SKIP {path.name}: не удалось прочитать ({repr(exc)[:120]})")
         return None
     if not isinstance(payload, dict) or "model" not in payload:
@@ -42,12 +26,6 @@ def _read_artifact(path: Path) -> dict[str, Any] | None:
 
 
 def _single_date(value: Any) -> str | None:
-    """Приводит дату обучения к одному значению `YYYY-MM-DD`.
-
-    Артефакты, обученные на нескольких срезах, хранят список дат
-    (`2011-03-01,2011-03-31,...`). Колонки `ml.model_versions.observation_date_*`
-    объявлены как `date`, поэтому в реестр пишем самый ранний срез.
-    """
     if value is None:
         return None
     if isinstance(value, (list, tuple)):
@@ -64,7 +42,6 @@ def _single_date(value: Any) -> str | None:
 
 
 def _record(payload: dict[str, Any], fallback_version: str) -> dict[str, Any]:
-    """Приводит артефакт к параметрам `registry.register`."""
     model = payload.get("model")
     return {
         "version": str(payload.get("version") or fallback_version),

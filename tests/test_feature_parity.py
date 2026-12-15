@@ -1,9 +1,4 @@
-"""Parity offline vs online: значения в Redis совпадают со снапшотом (1e-6).
-
-Тест интеграционный: требует запущенного Redis и материализованных признаков
-(`docs/04_data_layers.md` §4, `docs/05_runbook.md` Этап 14). Если Redis недоступен
-или снапшот не посчитан, тест честно пропускается с подсказкой, а не падает.
-"""
+"Parity offline vs online: значения в Redis совпадают со снапшотом (1e-6)."
 from __future__ import annotations
 
 import math
@@ -30,7 +25,6 @@ def redis_conn():
 
 
 def _snapshot() -> pd.DataFrame:
-    """Свежий срез снапшота (или skip, если ETL ещё не выполнялся)."""
     try:
         return load_snapshot(limit=N_CUSTOMERS)
     except RuntimeError as exc:
@@ -46,7 +40,6 @@ def materialized(redis_conn) -> pd.DataFrame:
 
 
 def _number(value: object) -> float:
-    """Пустая строка из Redis = отсутствующее значение -> NaN."""
     if value is None or (isinstance(value, str) and value == ""):
         return math.nan
     return float(value)

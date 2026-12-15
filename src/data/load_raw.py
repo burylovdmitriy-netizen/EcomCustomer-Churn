@@ -1,13 +1,4 @@
-"""Загрузка источника Online Retail в слой `raw` + журнал `audit.load_runs`.
-
-Слой `raw` повторяет файл: те же строки, включая отмены и гостевые покупки.
-Приведение типов минимальное (файл -> типы колонок таблицы), фильтров нет —
-все правила живут в `src/data/etl.py`.
-
-Запуск:
-    python -m src.data.load_raw                # data/raw/data.csv
-    python -m src.data.load_raw --path data/raw/Online Retail.xlsx
-"""
+"Загрузка источника Online Retail в слой `raw` + журнал `audit.load_runs`."
 from __future__ import annotations
 
 import argparse
@@ -24,7 +15,6 @@ log = get_logger("src.data.load_raw")
 
 STAGE = "raw.load"
 
-#: канонические имена колонок (как в `raw.invoices`)
 RAW_COLUMNS = [
     "invoice_no",
     "stock_code",
@@ -59,7 +49,6 @@ def _canonical_names(columns: list[str]) -> dict[str, str]:
 
 
 def _read_csv(path: Path) -> pd.DataFrame:
-    """CSV из датасета хранится в ISO-8859-1 (см. data/README.md)."""
     try:
         return pd.read_csv(path, encoding="ISO-8859-1", low_memory=False)
     except UnicodeDecodeError:

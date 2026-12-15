@@ -8,7 +8,6 @@ from src.models import datasets
 
 
 def _make_frame(dates: tuple[str, ...] = ("2011-06-01", "2011-09-01"), per_date: int = 4) -> pd.DataFrame:
-    """Синтетическая витрина: все базовые признаки + таргет."""
     rows = []
     for date in dates:
         for index in range(per_date):

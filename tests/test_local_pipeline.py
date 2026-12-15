@@ -23,7 +23,6 @@ def source_csv(tmp_path_factory: pytest.TempPathFactory) -> Path:
     rows: list[tuple] = []
     start = date(2010, 12, 6)
     for offset, customer in enumerate(range(10001, 10025)):
-        # половина клиентов «уходит»: их покупки заканчиваются раньше
         last_day = date(2011, 5, 20) if offset % 2 == 0 else date(2011, 2, 10)
         day = start + timedelta(days=offset % 5)
         while day <= last_day:
@@ -75,7 +74,7 @@ def test_clean_splits_sales_and_returns(source_csv: Path) -> None:
     stats = etl.step_clean()
 
     assert stats["rows_sales"] > 0
-    assert stats["rows_returns"] == 2  # отмена (C...) и возврат с положительной ценой
+    assert stats["rows_returns"] == 2
     assert stats["no_customer"] == 1
     assert stats["cancel_invoices"] == 1
     assert stats["customers"] == 24
@@ -104,7 +103,6 @@ def test_materialize_and_online_parity(
 
     cache = tmp_path / "feature_cache.json"
     monkeypatch.setattr(materialize, "cache_file", lambda: cache)
-    # локальный режим: даже если Redis запущен, тест проверяет файловый fallback
     monkeypatch.setattr(materialize, "redis_client", lambda: None)
     details = materialize.materialize(observation_date=DATES[-1])
 
@@ -114,7 +112,6 @@ def test_materialize_and_online_parity(
     assert str(DATES[-1]) in payload["observation_dates"]
 
     monkeypatch.setattr(online, "cache_file", lambda: cache)
-    # локальный режим: Redis не должен перебивать файловый кэш
     monkeypatch.setattr(online, "redis_client", lambda: None)
     monkeypatch.setitem(online._cache, "mtime", None)
     monkeypatch.setitem(online._cache, "data", {})

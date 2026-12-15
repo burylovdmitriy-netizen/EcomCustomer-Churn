@@ -1,9 +1,4 @@
-"""Единая конфигурация проекта: все настройки читаются только здесь.
-
-Значения берутся из `.env` (шаблон — `.env.example`). Если `DATABASE_URL`
-не задан, проект поднимается в локальном режиме без Docker: SQLite вместо
-PostgreSQL и файловый кэш вместо Redis (см. `docs/07_local_mode.md`).
-"""
+"Единая конфигурация проекта: все настройки читаются только здесь."
 from __future__ import annotations
 
 from datetime import date
@@ -26,7 +21,6 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    # --- PostgreSQL / локальная БД ---
     database_url: str | None = None
     postgres_user: str = "churn"
     postgres_password: str = "churn"
@@ -35,21 +29,18 @@ class Settings(BaseSettings):
     postgres_port: int = 5432
     local_db_path: str = "data/local.db"
 
-    # --- Redis (online feature store) ---
     redis_host: str = "localhost"
     redis_port: int = 6379
     redis_db: int = 0
     redis_key_prefix: str = "fs:cust:"
     redis_ttl_seconds: int = 2_592_000
 
-    # --- Kafka ---
     kafka_bootstrap: str = "localhost:9094"
     kafka_topic_invoices: str = "retail.invoices.v1"
     kafka_topic_dlq: str = "retail.invoices.dlq"
     kafka_group_features: str = "churn-feature-updater"
     kafka_topic_alerts: str = "retail.churn.alerts.v1"
 
-    # --- данные и разметка ---
     raw_csv: str = "data/raw/data.csv"
     observation_date_train: date = date(2011, 6, 1)
     observation_date_test: date = date(2011, 9, 1)
@@ -57,7 +48,6 @@ class Settings(BaseSettings):
     backfill_step_days: int = 30
     label_horizon_days: int = 90
 
-    # --- модель и инференс ---
     model_dir: str = "models"
     model_version: str = "churn_lgbm_v1"
     score_threshold: float = 0.55
@@ -65,7 +55,6 @@ class Settings(BaseSettings):
     precision_floor: float = 0.70
     target_recall: float = 0.65
 
-    # --- API ---
     api_host: str = "0.0.0.0"
     api_port: int = 8000
     api_log_level: str = "INFO"
@@ -77,7 +66,6 @@ class Settings(BaseSettings):
             return None
         return value
 
-    # --- вычисляемые пути и DSN ---
     @property
     def root(self) -> Path:
         return ROOT

@@ -1,17 +1,4 @@
-"""HTML-отчёт демонстрации: reports/demo_report.json -> один самодостаточный файл.
-
-Что делает:
-    reports/demo_report.json  ->  reports/demo_report.html
-
-Диаграммы рисует matplotlib и встраивает в страницу как SVG (вектор, без
-внешних картинок, шрифтов и интернета), поэтому файл открывается двойным
-щелчком, прикладывается к отчёту и печатается в PDF из браузера как есть.
-
-Запуск из корня проекта:
-    python -m scripts.render_report                      # json -> html рядом
-    python -m scripts.render_report --open               # то же + открыть в браузере
-    python -m scripts.render_report --report reports/demo_report.json --out reports/demo.html
-"""
+"HTML-отчёт демонстрации: reports/demo_report.json -> один самодостаточный файл."
 from __future__ import annotations
 
 import argparse
@@ -36,7 +23,6 @@ from matplotlib.figure import Figure
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REPORT = ROOT / "reports" / "demo_report.json"
 
-# палитра та же, что в scripts/render_diagrams.py — отчёт и документация выглядят как одно целое
 INK = "#1a202c"
 MUTED = "#4a5568"
 GRID = "#e2e8f0"
@@ -50,16 +36,14 @@ SLA_TARGET_MS = 100.0
 
 plt.rcParams["font.family"] = "DejaVu Sans"
 plt.rcParams["figure.facecolor"] = "white"
-plt.rcParams["svg.fonttype"] = "path"  # текст в SVG контурами: шрифты у читателя не нужны
+plt.rcParams["svg.fonttype"] = "path"
 
 
-# ------------------------------------------------------------------ утилиты
 def _esc(value: Any) -> str:
     return html.escape(str(value), quote=True)
 
 
 def _num(value: Any, digits: int = 4) -> str:
-    """Число с фиксированной точностью, «—» вместо пустого значения."""
     if value is None:
         return "—"
     if isinstance(value, bool):
@@ -74,7 +58,6 @@ def _is_number(value: Any) -> bool:
 
 
 def _fig_to_svg(fig: Figure) -> str:
-    """Figure -> инлайновый <svg> без XML-заголовка (HTML его не принимает)."""
     buffer = io.StringIO()
     fig.savefig(buffer, format="svg", bbox_inches="tight", pad_inches=0.12, facecolor="white")
     plt.close(fig)
@@ -83,7 +66,6 @@ def _fig_to_svg(fig: Figure) -> str:
 
 
 def _style_axes(ax, *, grid_axis: str = "x") -> None:
-    """Общая косметика: светлая сетка, без верхней и правой рамки."""
     ax.grid(axis=grid_axis, color=GRID, linewidth=0.9)
     ax.set_axisbelow(True)
     for side in ("top", "right"):
@@ -93,7 +75,6 @@ def _style_axes(ax, *, grid_axis: str = "x") -> None:
     ax.tick_params(colors=MUTED, labelsize=8)
 
 
-# --------------------------------------------------------------- диаграммы
 def chart_quality(metrics: dict[str, Any]) -> str:
     """Метрики out-of-time горизонтальными полосами + базовый уровень оттока."""
     rows = [
@@ -137,7 +118,6 @@ def chart_confusion(metrics: dict[str, Any]) -> str:
         return ""
     tp, fp, fn, tn = (int(cells[key]) for key in ("tp", "fp", "fn", "tn"))
 
-    # строки — факт (остался / ушёл), столбцы — прогноз (останется / уйдёт)
     grid = [[tn, fp], [fn, tp]]
     peak = max(max(line) for line in grid)
     fig, ax = plt.subplots(figsize=(5.2, 3.0))
@@ -261,17 +241,10 @@ def chart_latency(latency: dict[str, Any], target_ms: float = SLA_TARGET_MS) -> 
     return _fig_to_svg(fig)
 
 
-# ------------------------------------------------------------------ алгоритмы
 ALGO_LABELS = {"logreg": "логрегрессия", "lgbm": "LightGBM", "hgb": "HistGradientBoosting"}
 
 
 def _algorithm_rows(registry: Any) -> list[dict[str, Any]]:
-    """По одной строке на алгоритм из реестра: активная версия, иначе лучшая по PR-AUC.
-
-    В реестре лежит история обучения (несколько версий одного алгоритма), а в
-    отчёт нужны именно разные алгоритмы — поэтому версии схлопываются до одной
-    представительной строки с количеством версий.
-    """
     versions = registry.get("versions") if isinstance(registry, dict) else None
     if not isinstance(versions, list):
         return []
@@ -356,7 +329,6 @@ def chart_algorithms(rows: Sequence[dict[str, Any]], base_rate: Any = None) -> s
     return _fig_to_svg(fig)
 
 
-# --------------------------------------------------------------------- CSS
 CSS = """
 :root { color-scheme: light; }
 * { box-sizing: border-box; }
@@ -440,7 +412,6 @@ code { background: #edf2f7; border-radius: 5px; padding: 1px 5px; font-size: 12.
 
 
 
-# -------------------------------------------------------------------- HTML
 def _kpi(label: str, value: str, hint: str = "", state: str = "") -> str:
     css = f"kpi {state}".strip()
     tail = f'<div class="hint">{_esc(hint)}</div>' if hint else ""
@@ -577,7 +548,6 @@ def _section_model(model: dict[str, Any], metrics: dict[str, Any]) -> str:
 
 
 def _section_algorithms(registry: Any, base_rate: Any = None) -> str:
-    """Сравнение всех обученных алгоритмов из реестра версий."""
     rows = _algorithm_rows(registry)
     if not rows:
         return ""

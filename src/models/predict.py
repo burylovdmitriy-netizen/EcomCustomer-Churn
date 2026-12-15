@@ -1,8 +1,4 @@
-"""Инференс: единая точка скоринга для API, стриминга и демо-скриптов.
-
-Держит артефакт в памяти, гарантирует те же преобразования, что при обучении
-(`add_derived_features` + one-hot внутри пайплайна).
-"""
+"Инференс: единая точка скоринга для API, стриминга и демо-скриптов."
 from __future__ import annotations
 
 import time
@@ -40,7 +36,6 @@ class ChurnModel:
         self.metrics: dict[str, Any] = artifact.get("metrics", {})
 
     def _frame_many(self, rows: list[dict[str, Any]]) -> pd.DataFrame:
-        """Один DataFrame на весь батч: приведение типов и one-hot внутри пайплайна."""
         frame = pd.DataFrame([{name: row.get(name) for name in self.features} for row in rows])
         categorical = [c for c in self.features if c in CATEGORICAL_FEATURES]
         for column in categorical:

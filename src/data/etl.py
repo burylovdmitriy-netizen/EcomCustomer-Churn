@@ -1,13 +1,4 @@
-"""ETL: `raw` -> `cleaned` -> `features` (+ опционально `enriched`).
-
-Правила очистки — docs/04_data_layers.md §3.2; всё, что отбрасывается,
-считается и попадает в `audit.load_runs.details` (data quality report).
-
-Запуск:
-    python -m src.data.etl --step clean      # raw -> cleaned
-    python -m src.data.etl --step features   # cleaned -> features (снапшоты + метки)
-    python -m src.data.etl --step all        # clean + features + validate
-"""
+"ETL: `raw` -> `cleaned` -> `features` (+ опционально `enriched`)."
 from __future__ import annotations
 
 import hashlib
@@ -21,7 +12,6 @@ from src.logging_conf import get_logger
 
 log = get_logger("src.data.etl")
 
-#: служебные артикулы отсекаются регуляркой: 5 цифр + необязательная буква
 STOCK_CODE_PATTERN = r"^[0-9]{5}[A-Za-z]?$"
 
 CLEANED_SALES_COLUMNS = [
@@ -35,7 +25,6 @@ CLEANED_RETURNS_COLUMNS = [
 
 
 def _row_hash(frame: pd.DataFrame) -> pd.Series:
-    """md5 натурального ключа строки — ключ дедупликации."""
     key = (
         frame["invoice_no"].astype(str)
         + "|"
@@ -108,8 +97,6 @@ def build_cleaned(raw: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.Dat
     returns["row_hash"] = _row_hash(returns)
     returns = returns.drop_duplicates(subset="row_hash", keep="first")
 
-    # timestamptz-колонки схемы: pandas Timestamp (UTC) вместо ISO-строки —
-    # иначе psycopg отправит VARCHAR и PostgreSQL ответит DatatypeMismatch
     stamps = pd.Timestamp.now(tz="UTC").floor("s")
     sales_out = sales.assign(
         invoice_ts_date=sales["invoice_date"].dt.date, created_at=stamps
@@ -151,12 +138,7 @@ def step_clean() -> dict:
 
 
 def default_observation_dates() -> list[str]:
-    """Даты наблюдения для обучения: бэкфилл от `BACKFILL_START` + валидация + тест.
-
-    Каждая дата — отдельный «замороженный» снапшот. Валидационная дата
-    (`OBSERVATION_DATE_TRAIN + LABEL_HORIZON_DAYS`) выбрана так, чтобы окна
-    меток обучающих дат с ней не пересекались -> честный rolling-origin.
-    """
+    "Даты наблюдения для обучения: бэкфилл от `BACKFILL_START` + валидация + тест."
     from datetime import timedelta
 
     import pandas as pd
@@ -168,7 +150,6 @@ def default_observation_dates() -> list[str]:
     )
     dates = {value.date() for value in train_dates}
     dates.add(settings.observation_date_train)
-    # валидация: дата наблюдения train + горизонт метки — окна меток не пересекаются
     dates.add(settings.observation_date_train + timedelta(days=settings.label_horizon_days))
     dates.add(settings.observation_date_test)
     return [value.isoformat() for value in sorted(dates)]
@@ -176,7 +157,7 @@ def default_observation_dates() -> list[str]:
 
 def step_features(dates: list[str] | None = None) -> dict[str, float]:
     """Стадия features: снапшоты, метки и витрина `features.ml_training_set`."""
-    from datetime import date as date_cls  # локально, чтобы не путать имя параметра
+    from datetime import date as date_cls
 
     parsed = [date_cls.fromisoformat(value) for value in (dates or default_observation_dates())]
     return build_features_for_dates(parsed)
@@ -191,7 +172,7 @@ def step_enriched() -> dict[str, float]:
             extra={"extra_fields": {"expected_file": str(scraped)}},
         )
         return {"enriched": 0}
-    from src.scraping.category_mapper import build_enrichment  # импорт по требованию
+    from src.scraping.category_mapper import build_enrichment
 
     return build_enrichment()
 

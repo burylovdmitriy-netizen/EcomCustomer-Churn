@@ -1,13 +1,4 @@
-"""FastAPI-сервис скоринга оттока Retail Churn Radar (Блок 5).
-
-Эндпоинты:
-    GET  /health          — состояние сервиса и зависимостей
-    GET  /model           — активная модель и её метрики
-    GET  /model/versions  — реестр версий
-    POST /predict         — скоринг клиента (+ объяснение)
-    POST /predict/batch   — батч-скоринг
-    GET  /metrics         — метрики Prometheus
-"""
+"FastAPI-сервис скоринга оттока Retail Churn Radar (Блок 5)."
 from __future__ import annotations
 
 import time
@@ -116,7 +107,6 @@ def _persist(
     latency_ms: float,
     source: str,
 ) -> None:
-    """Пишет предсказание в `ml.predictions` (не ломает ответ при ошибке БД)."""
     import json
 
     from src.db import execute
@@ -143,7 +133,7 @@ def _persist(
                 "source": source,
             },
         )
-    except Exception as exc:  # noqa: BLE001 - журнал не должен влиять на SLA
+    except Exception as exc:  # noqa: BLE001 
         DB_ERRORS.inc()
         log.warning("prediction log failed", extra={"extra_fields": {"error": repr(exc)[:150]}})
 

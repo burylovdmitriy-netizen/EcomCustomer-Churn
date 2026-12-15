@@ -1,10 +1,4 @@
-"""Доступ к БД: PostgreSQL в Docker-режиме и SQLite в локальном режиме.
-
-Схемы PostgreSQL (`raw`, `cleaned`, `features`, `enriched`, `ml`, `audit`) в
-SQLite эмулируются префиксом таблицы: `cleaned.invoices` -> `cleaned__invoices`.
-Весь остальной код работает через `read_table` / `write_df`, поэтому разницы
-между режимами не видит.
-"""
+"Доступ к БД: PostgreSQL в Docker-режиме и SQLite в локальном режиме."
 from __future__ import annotations
 
 import json
@@ -42,7 +36,6 @@ def get_engine() -> Engine:
 
 
 def _apply_sqlite_pragmas(engine: Engine) -> None:
-    """WAL + synchronous=NORMAL: ускоряет запись и не блокирует читателей."""
     from sqlalchemy import event
 
     @event.listens_for(engine, "connect")
@@ -121,14 +114,7 @@ def write_df(
     if_exists: str = "replace",
     index: bool = False,
 ) -> int:
-    """Пишет DataFrame в слой (в SQLite — с префиксом схемы в имени таблицы).
-
-    Режимы:
-    * `replace` — таблица пересоздаётся по типам pandas (локальный режим: DDL нет);
-    * `truncate` — `TRUNCATE` + `INSERT` в таблицу, созданную `sql/schema.sql`:
-      сохраняются `bigserial`, `CHECK`, `UNIQUE` и индексы (PostgreSQL). Если
-      таблицы нет (SQLite / первый запуск), режим деградирует до `replace`.
-    """
+    "Пишет DataFrame в слой (в SQLite — с префиксом схемы в имени таблицы)."
     if is_sqlite():
         target, schema_arg = f"{schema}__{name}", None
     else:
@@ -226,7 +212,6 @@ def upsert(
     return execute_many(sql, rows)
 
 
-# --------------------------------------------------------------- схема и аудит
 def utcnow_iso() -> str:
     """UTC-время строкой: одинаково хранится в SQLite и PostgreSQL."""
     return datetime.now(tz=UTC).isoformat(timespec="seconds")

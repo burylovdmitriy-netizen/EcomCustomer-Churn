@@ -1,12 +1,4 @@
-"""Материализация offline-признаков в online-хранилище (Redis или файловый кэш).
-
-Идемпотентно: `HSET` перезаписывает поля, `EXPIRE` обновляет TTL. В локальном
-режиме (без Redis) пишется `data/processed/feature_cache.json` атомарно.
-
-Запуск:
-    python -m src.feature_store.materialize --observation-date 2011-09-01
-    python -m src.feature_store.materialize --observation-date 2011-09-01 --limit 1000
-"""
+"Материализация offline-признаков в online-хранилище (Redis или файловый кэш)."
 from __future__ import annotations
 
 import argparse
@@ -51,7 +43,7 @@ def load_snapshot(observation_date: str | None = None, limit: int | None = None)
         query += f" LIMIT {int(limit)}"
     try:
         frame = read_df(query, params)
-    except Exception as exc:  # noqa: BLE001 - таблицы слоя может ещё не быть (до ETL)
+    except Exception as exc:  # noqa: BLE001 
         raise RuntimeError(
             "Нет данных для материализации: выполните python -m src.data.etl --step features"
         ) from exc
@@ -81,13 +73,7 @@ def to_payloads(frame: pd.DataFrame) -> dict[str, dict[str, str]]:
 
 
 def purge_other_dates(client: object, observation_date: str, batch: int = BATCH_SIZE) -> int:
-    """Удаляет offline-ключи, материализованные на другую дату наблюдения.
-
-    В online-хранилище активна ровно одна дата наблюдения: иначе `/predict` без
-    явной даты вернул бы устаревший профиль клиента. Хэши consumer'а без поля
-    `observation_date` (только `rt_*`-агрегаты) не трогаем — они дополняются
-    offline-признаками при следующей материализации.
-    """
+    "Удаляет offline-ключи, материализованные на другую дату наблюдения."
     prefix = settings.redis_key_prefix
     stale: list[str] = []
     buffer: list[str] = []
@@ -141,7 +127,7 @@ def materialize(
                     pipe.execute()
                 written_redis = len(payloads)
                 purged_redis = purge_other_dates(client, date_value)
-            except Exception as exc:  # noqa: BLE001 - деградируем в файловый кэш
+            except Exception as exc:  # noqa: BLE001 
                 log.warning("redis write failed", extra={"extra_fields": {"error": repr(exc)[:150]}})
                 written_redis = 0
 

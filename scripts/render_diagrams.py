@@ -1,15 +1,4 @@
-"""Генерация PNG-диаграмм проекта без интернета и без Graphviz.
-
-Рисует через matplotlib:
-  * docs/logic_flow.png   — блок-схема логики работы (batch → streaming → online);
-  * docs/architecture.png — обзор компонентов по контурам.
-
-Запуск из корня проекта:
-    python -m scripts.render_diagrams           # обе диаграммы
-    python -m scripts.render_diagrams logic     # только блок-схема логики
-    python -m scripts.render_diagrams arch      # только архитектура
-    python -m scripts.render_diagrams --dpi 300 # выше разрешение
-"""
+"Генерация PNG-диаграмм проекта без интернета и без Graphviz."
 from __future__ import annotations
 
 import argparse
@@ -24,7 +13,7 @@ from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Polygon, Rectang
 from matplotlib.path import Path as MPath
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCS = ROOT / "docs"
+OUT_DIR = ROOT / "reports" / "diagrams"
 
 INK = "#1a202c"
 MUTED = "#4a5568"
@@ -44,7 +33,6 @@ THEME = {
 plt.rcParams["font.family"] = "DejaVu Sans"
 
 
-# ---------------------------------------------------------------- примитивы
 def new_canvas(width_in: float, xmax: float, ymax: float):
     """Холст с одинаковым масштабом по осям и без рамки."""
     fig, ax = plt.subplots(figsize=(width_in, width_in * ymax / xmax))
@@ -105,7 +93,6 @@ def add_band(ax, cy, half_h, x0, x1, title, color="#f7fafc"):
              weight="bold", ha="left", z=1)
 
 
-# ------------------------------------------------------------------ раскладка
 SLOT_X = [68.0, 184.0, 300.0, 416.0, 532.0]
 BOX_W, BOX_H = 98.0, 38.0
 BAND_HALF = 31.0
@@ -177,9 +164,8 @@ LOGIC_BANDS = [
 
 
 
-# ------------------------------------------------------- диаграмма 1: логика
 def render_logic_flow(dpi: int = 200, out: Path | None = None) -> Path:
-    out = out or DOCS / "logic_flow.png"
+    out = out or OUT_DIR / "logic_flow.png"
     fig, ax = new_canvas(20.0, 600, 580)
 
     add_text(ax, 20, 564, "Retail Churn Radar — блок-схема логики работы",
@@ -203,7 +189,6 @@ def render_logic_flow(dpi: int = 200, out: Path | None = None) -> Path:
                 add_arrow(ax, [(SLOT_X[slot - 1] + BOX_W / 2, cy),
                                (cx - BOX_W / 2, cy)])
 
-        # ветка «нет» / «промах»
         br = band["branch"]
         bx = SLOT_X[br["slot"]]
         br_color = THEME[br["theme"]]["ec"]
@@ -215,7 +200,6 @@ def render_logic_flow(dpi: int = 200, out: Path | None = None) -> Path:
         add_box(ax, bx, cy + FAIL_DY, br["text"], w=FAIL_W, h=FAIL_H,
                 theme=br["theme"], size=7.5, radius=4, linestyle=br_ls, lw=1.2)
 
-        # переход к следующей дорожке: правый обход и возврат в первую ячейку
         if idx < len(LOGIC_BANDS) - 1:
             nxt = cy - PITCH
             add_arrow(ax, [
@@ -236,13 +220,13 @@ def render_logic_flow(dpi: int = 200, out: Path | None = None) -> Path:
              "Train-снапшоты: 2011-03 … 2011-06; out-of-time: 2011-09-01.",
              size=8.4, color=MUTED, ha="left")
 
+    out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=dpi, facecolor="white", bbox_inches="tight", pad_inches=0.3)
     plt.close(fig)
     return out
 
 
 
-# --------------------------------------------------- диаграмма 2: архитектура
 ARCH_LANES = [
     dict(x0=8, x1=152, cx=80, w=128, title="ИСТОЧНИКИ И ЗАГРУЗКА", boxes=[
         (320, "source", "UCI Online Retail\ndata.csv · 541 909 строк"),
@@ -272,7 +256,7 @@ ARCH_LANES = [
 
 
 def render_architecture(dpi: int = 200, out: Path | None = None) -> Path:
-    out = out or DOCS / "architecture.png"
+    out = out or OUT_DIR / "architecture.png"
     fig, ax = new_canvas(18.0, 600, 400)
 
     add_text(ax, 18, 390, "Retail Churn Radar — архитектура сервиса",
@@ -295,19 +279,19 @@ def render_architecture(dpi: int = 200, out: Path | None = None) -> Path:
                     theme=theme, size=7.8)
 
     for pts in [
-        [(144, 262), (148, 262), (148, 163), (120, 163), (120, 152)],  # каталог → скрапер
-        [(144, 320), (166, 320)],                        # data.csv → raw.invoices
-        [(144, 130), (166, 130)],                        # скрапинг → enriched
-        [(144, 196), (156, 196), (156, 262), (166, 262)],  # validate → cleaned
-        [(238, 298), (238, 284)],                        # raw → cleaned
-        [(238, 240), (238, 218)],                        # cleaned → features
-        [(238, 152), (238, 174)],                        # enriched → features
-        [(308, 196), (318, 196), (318, 320), (330, 320)],  # features → train
-        [(400, 298), (400, 284)],                        # train → registry
-        [(400, 152), (400, 174)],                        # consumer → Redis
-        [(494, 130), (470, 130)],                        # producer → consumer
-        [(468, 262), (486, 262), (486, 306), (494, 306)],  # registry → API
-        [(468, 196), (480, 196), (480, 328), (494, 328)],  # Redis → API
+        [(144, 262), (148, 262), (148, 163), (120, 163), (120, 152)],
+        [(144, 320), (166, 320)],
+        [(144, 130), (166, 130)],
+        [(144, 196), (156, 196), (156, 262), (166, 262)],
+        [(238, 298), (238, 284)],
+        [(238, 240), (238, 218)],
+        [(238, 152), (238, 174)],
+        [(308, 196), (318, 196), (318, 320), (330, 320)],
+        [(400, 298), (400, 284)],
+        [(400, 152), (400, 174)],
+        [(494, 130), (470, 130)],
+        [(468, 262), (486, 262), (486, 306), (494, 306)],
+        [(468, 196), (480, 196), (480, 328), (494, 328)],
     ]:
         add_arrow(ax, pts)
 
@@ -331,10 +315,60 @@ def render_architecture(dpi: int = 200, out: Path | None = None) -> Path:
 
     add_text(ax, 20, 12,
              "Онлайн-чтение фич — Redis (< 5 мс). При промахе кэша API берёт "
-             "fn_get_online_payload из PostgreSQL и возвращает запись в кэш. "
-             "Полная логика — docs/logic_flow.png.",
+             "fn_get_online_payload из PostgreSQL и возвращает запись в кэш.",
              size=8.2, color=MUTED, ha="left")
 
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=dpi, facecolor="white", bbox_inches="tight", pad_inches=0.3)
+    plt.close(fig)
+    return out
+
+
+def render_architecture_simple(dpi: int = 200, out: Path | None = None) -> Path:
+    """Упрощённая схема для слайда: офлайн-обучение сверху, онлайн-скоринг снизу."""
+    out = out or OUT_DIR / "architecture_simple.png"
+    fig, ax = new_canvas(16.0, 800, 450)
+
+    add_text(ax, 20, 428, "Retail Churn Radar — как устроен сервис",
+             size=16.0, weight="bold", ha="left")
+
+    add_text(ax, 20, 396, "ОФЛАЙН · ОБУЧЕНИЕ", size=9.6, color=MUTED,
+             weight="bold", ha="left")
+    add_text(ax, 20, 206, "ОНЛАЙН · СКОРИНГ", size=9.6, color=MUTED,
+             weight="bold", ha="left")
+
+    top_y, bot_y, box_h = 345.0, 160.0, 62.0
+    boxes = [
+        (100, top_y, 140, "source", "Данные\nOnline Retail\n541 909 строк"),
+        (310, top_y, 170, "feature", "PostgreSQL\nraw → cleaned →\nfeatures + labels"),
+        (545, top_y, 180, "ml", "Обучение модели\nLogReg · PR-AUC 0.644\nреестр: is_active = true"),
+        (100, bot_y, 140, "stream", "Kafka\nпоток заказов\nretail.invoices.v1"),
+        (310, bot_y, 170, "serve", "Redis\nонлайн-фичи\n< 5 мс"),
+        (545, bot_y, 160, "serve", "FastAPI\nPOST /predict\n+ SHAP top-5"),
+        (730, bot_y, 110, "decision", "CRM\nкампании\nудержания"),
+    ]
+    for cx, cy, w, theme, text in boxes:
+        add_box(ax, cx, cy, text, w=w, h=box_h, theme=theme, size=10.0,
+                radius=7, lw=1.8)
+
+    add_arrow(ax, [(170, top_y), (225, top_y)], lw=2.0)
+    add_arrow(ax, [(395, top_y), (455, top_y)], lw=2.0)
+    add_text(ax, 425, top_y + 46, "снапшоты + метки", size=8.6, color=MUTED)
+
+    add_arrow(ax, [(170, bot_y), (235, bot_y)], lw=2.0)
+    add_arrow(ax, [(385, bot_y), (460, bot_y)], lw=2.0)
+    add_arrow(ax, [(625, bot_y), (675, bot_y)], lw=2.0)
+
+    add_arrow(ax, [(310, top_y - box_h / 2), (310, bot_y + box_h / 2)], lw=2.0)
+    add_arrow(ax, [(545, top_y - box_h / 2), (545, bot_y + box_h / 2)], lw=2.0)
+    add_text(ax, 318, 253, "фичи", size=9.0, color=MUTED, ha="left")
+    add_text(ax, 553, 253, "model.joblib", size=9.0, color=MUTED, ha="left")
+
+    add_text(ax, 20, 92,
+             "В обучение данные идут из PostgreSQL: снапшоты признаков + метки покупки "
+             "в следующие 90 дней.",
+             size=9.2, color=MUTED, ha="left")
+    out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=dpi, facecolor="white", bbox_inches="tight", pad_inches=0.3)
     plt.close(fig)
     return out
@@ -343,8 +377,8 @@ def render_architecture(dpi: int = 200, out: Path | None = None) -> Path:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Рендер PNG-диаграмм проекта")
     parser.add_argument("target", nargs="?", default="all",
-                        choices=["all", "logic", "arch"],
-                        help="какие диаграммы рисовать (по умолчанию обе)")
+                        choices=["all", "logic", "arch", "arch-simple"],
+                        help="какую диаграмму рисовать (по умолчанию все)")
     parser.add_argument("--dpi", type=int, default=200, help="разрешение PNG")
     args = parser.parse_args(argv)
 
@@ -353,6 +387,8 @@ def main(argv: list[str] | None = None) -> int:
         made.append(render_logic_flow(dpi=args.dpi))
     if args.target in ("all", "arch"):
         made.append(render_architecture(dpi=args.dpi))
+    if args.target in ("all", "arch-simple"):
+        made.append(render_architecture_simple(dpi=args.dpi))
 
     for path in made:
         print(f"OK  {path.relative_to(ROOT)}  ({path.stat().st_size / 1024:.0f} KB)")

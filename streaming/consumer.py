@@ -1,24 +1,4 @@
-"""Consumer: обновляет online-фичи по событиям из Kafka (группа `churn-feature-updater`).
-
-Порядок обработки одного сообщения (docs/04_data_layers.md §6.2):
-1. отсечь дубль по `event_id` (`features.processed_events`);
-2. пересчитать агрегаты 7/30/90 дней и upsert в `features.customer_realtime`;
-3. зеркалировать значения в Redis (`HSET fs:cust:{id}` поля `rt_*`);
-4. только потом коммитить оффсет вручную (`enable.auto.commit=false`).
-
-Любая ошибка разбора/записи → сообщение в `retail.invoices.dlq`, оффсет коммитится,
-метрика `consumer_errors_total` увеличивается (иначе consumer зациклится на «ядре»).
-
-Окна агрегатов считаются на дату события (`occurred_at`) — это point-in-time
-семантика, как в batch-витрине: повторный прогон по историческим данным даёт те же
-цифры, что и offline-снапшот. Дату среза можно переопределить: `--as-of 2011-12-10`.
-
-Запуск:
-    python -m streaming.consumer --group churn-feature-updater
-    python -m streaming.consumer --max-messages 100          # остановиться после N событий
-    python -m streaming.consumer --as-of 2011-12-10          # фиксированный срез окон
-    python -m streaming.consumer --local                     # файловый журнал вместо Kafka
-"""
+"Consumer: обновляет online-фичи по событиям из Kafka (группа `churn-feature-updater`)."
 from __future__ import annotations
 
 import argparse
@@ -53,7 +33,6 @@ log = get_logger("streaming.consumer")
 
 WINDOWS = (7, 30, 90)
 
-#: Флаг корректной остановки: SIGTERM/SIGINT -> consumer.close() с коммитом оффсетов.
 STOP = threading.Event()
 
 
@@ -65,7 +44,7 @@ def install_signal_handlers() -> None:
             continue
         try:
             signal.signal(sig, _on_signal)
-        except (ValueError, OSError):  # не главный поток / платформа без сигналов
+        except (ValueError, OSError):
             log.info("signal handler skipped", extra={"extra_fields": {"signal": name}})
 
 
@@ -105,15 +84,11 @@ def _as_date(value: Any) -> date:
 
 
 def _event_as_of(event: InvoiceEvent) -> date:
-    """Дата события: точка отсчёта окон по умолчанию (point-in-time, как в batch)."""
     return _as_date(event.occurred_at)
 
 
 def compute_realtime(customer_id: int, as_of: date | None = None) -> dict[str, Any]:
-    """Агрегаты клиента на дату события (pandas-эквивалент `features.fn_refresh_realtime`).
-
-    Окна: `(as_of - N дней; as_of]` — как в SQL-функции слоя features.
-    """
+    "Агрегаты клиента на дату события (pandas-эквивалент `features.fn_refresh_realtime`)."
     moment = as_of or date.today()
     rows = fetch_all(
         f"SELECT invoice_no, invoice_date, invoice_ts_date, line_amount "
@@ -183,12 +158,7 @@ def mirror_redis(
     *,
     client: Any | None = None,
 ) -> bool:
-    """Зеркалирует realtime-агрегаты в `fs:cust:{id}` полями `rt_*`.
-
-    Redis не обязателен: в локальном режиме клиент равен None и шаг пропускается.
-    Существующие offline-поля (`recency_days`, `revenue_90d`, ...) не перетираются —
-    parity offline/online остаётся валидной.
-    """
+    "Зеркалирует realtime-агрегаты в `fs:cust:{id}` полями `rt_*`."
     conn = client if client is not None else redis_client()
     if conn is None:
         return False
@@ -198,7 +168,7 @@ def mirror_redis(
     try:
         conn.hset(cache_key(customer_id), mapping=mapping)
         return True
-    except Exception as exc:  # noqa: BLE001 - сбой Redis не должен ломать обработку
+    except Exception as exc:  # noqa: BLE001 
         log.warning("redis mirror failed", extra={"extra_fields": {"error": repr(exc)[:160]}})
         return False
 
@@ -209,11 +179,7 @@ def apply_event(
     redis: Any | None = None,
     as_of: date | None = None,
 ) -> dict[str, Any]:
-    """Применяет событие идемпотентно: дубль по `event_id` -> статус `duplicate`.
-
-    `as_of=None` -> окна считаются на дату события (`occurred_at`), а не на «сегодня»:
-    иначе повторный прогон по историческим данным давал бы нулевые агрегаты.
-    """
+    "Применяет событие идемпотентно: дубль по `event_id` -> статус `duplicate`."
     ensure_schema()
     if is_processed(event.event_id):
         log.info(
@@ -261,23 +227,19 @@ def handle_message(
     redis: Any | None = None,
     as_of: date | None = None,
 ) -> dict[str, Any]:
-    """Обрабатывает одно сообщение: успех -> apply_event, ошибка -> DLQ.
-
-    Функция ничего не знает про Kafka: её используют и Kafka-цикл, и локальная шина,
-    и тесты (`tests/test_consumer.py`).
-    """
+    "Обрабатывает одно сообщение: успех -> apply_event, ошибка -> DLQ."
     payload = raw or b""
     event: InvoiceEvent | None = None
     try:
         event = parse_event(payload)
-    except Exception as exc:  # noqa: BLE001 - битое сообщение обязано уйти в DLQ
+    except Exception as exc:  # noqa: BLE001 
         error = f"{type(exc).__name__}: {exc}"
         send_to_dlq(payload, error, None)
         log.error("event rejected", extra={"extra_fields": {"error": error[:200]}})
         return {"status": "dlq", "error": error[:300]}
     try:
         return apply_event(event, redis=redis, as_of=as_of)
-    except Exception as exc:  # noqa: BLE001 - сбой записи тоже уводим в DLQ
+    except Exception as exc:  # noqa: BLE001 
         error = f"{type(exc).__name__}: {exc}"
         send_to_dlq(payload, error, event)
         log.error(
@@ -347,8 +309,6 @@ def run_kafka(
         while not STOP.is_set():
             message = consumer.poll(1.0)
             if message is None:
-                # простой завершает цикл сам по себе (переопределяется `--max-messages`):
-                # в compose consumer не должен висеть вечно, ожидая новых событий
                 if idle_timeout > 0 and time.perf_counter() - last_activity > idle_timeout:
                     log.info("idle timeout", extra={"extra_fields": {"idle_seconds": idle_timeout}})
                     break
@@ -359,7 +319,6 @@ def run_kafka(
                 if code == KafkaError._PARTITION_EOF:
                     continue
                 if code == KafkaError.UNKNOWN_TOPIC_OR_PART:
-                    # топик ещё не создан (Kafka только поднялась) — ждём, не падаем
                     log.warning(
                         "topic not ready",
                         extra={"extra_fields": {"topic": source_topic, "code": code}},
@@ -477,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
                 idle_timeout=args.idle_timeout,
                 as_of=as_of,
             )
-        except Exception as exc:  # noqa: BLE001 - Kafka может быть выключен
+        except Exception as exc:  # noqa: BLE001 
             log.error("consumer failed", extra={"extra_fields": {"error": repr(exc)[:200]}})
             print(json.dumps({"error": "kafka unavailable", "detail": repr(exc)[:300]}, ensure_ascii=False))
             return 2

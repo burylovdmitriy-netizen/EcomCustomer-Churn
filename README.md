@@ -20,11 +20,8 @@
 | Целевая latency | p95 < 100 мс на один запрос скоринга |
 | Стек | Python 3.12, PostgreSQL 16, Redis 7, Kafka 3.9 (KRaft), FastAPI, Docker Compose |
 | Модели | LogReg → RandomForest → LightGBM → CatBoost + Optuna, финал — бустинг + калибровка |
-| Документация | `docs/` (требования, архитектура, эксперименты, слои данных, runbook, отчёт) |
 
 ## 2. Быстрый старт (инфраструктура)
-
-> Полная пошаговая инструкция со всеми командами и проверками — `docs/05_runbook.md`.
 
 ```powershell
 cd "D:\final project"
@@ -90,59 +87,34 @@ final project/
 ├── deployment/                    # Dockerfile, docker-compose.app.yml, версии окружения модели
 ├── models/                        # артефакты моделей (не коммитятся)
 ├── reports/                       # метрики, графики, отчёты экспериментов
-├── scripts/                       # init_db.ps1, download_data.ps1, render_diagrams.py
-└── docs/                          # проектная документация + architecture.png, logic_flow.png
+└── scripts/                       # init_db.ps1, download_data.ps1, render_diagrams.py, eda_profile.py, ablation_features.py, leak_experiment.py
 ```
 
-## 4. Документация
-
-| Файл | Содержание | Закрывает |
-|---|---|---|
-| `docs/01_business_requirements.md` | Формализация задачи, бизнес- и ML-метрики, ФТ/НФТ, критерии приёмки | 1.1 |
-| `docs/02_architecture.md` | Архитектурная диаграмма, компоненты, обоснование технологий (ADR) | 1.2 |
-| `docs/03_experiments_plan.md` | Гипотезы H1–H5, дизайн валидации, A/B-тест с расчётом мощности | 1.3 |
-| `docs/04_data_layers.md` | Датасет, правила очистки, слои `raw→cleaned→features→enriched`, контракт фич, Kafka-контракт | 2.1, 2.2, 4.1, 4.2 |
-| `docs/05_runbook.md` | Пошаговая инструкция: установка, данные, ETL, обучение, API, стриминг, тесты | все |
-| `docs/06_report_and_grading.md` | Структура PDF-отчёта и презентации, чек-лист 100 баллов, вопросы на защите | отчёт, защита |
-
-### Итоговый отчёт в Word
-
-```powershell
-pip install python-docx                    # нужен только для генерации .docx
-python -m scripts.build_report_docx       # полная (12–15 стр.) + краткая (5–7 стр.)
-python -m scripts.build_report_docx --author "Иванов И. И." --group "ИИ-24-1"
-```
-
-Результат — `reports/Retail_Churn_Radar_Report.docx` и `…_short.docx`: цифры, сравнение
-алгоритмов, матрица ошибок и задержки подставляются из `reports/demo_report.json`, диаграммы
-рендерятся в `reports/report_assets/`. Скрипт не правит модель и не меняет артефакты —
-это только сборка документа.
-
-## 5. Данные и лицензия
+## 4. Данные и лицензия
 
 - Источник: UCI ML Repository «Online Retail» (2015). Зеркало на Kaggle — `carrie1/ecommerce-data`.
 - Лицензия набора — public domain / CC0; проверьте карточку датасета перед публикацией репозитория.
 - Данные **не коммитятся** (`data/raw/` в `.gitignore`), воспроизводятся командой `scripts/download_data.ps1`.
 - Персональных данных нет: `CustomerID` — анонимный суррогатный идентификатор.
 
-## 6. Статус готовности по блокам
+## 5. Статус готовности по блокам
 
 | Блок | Баллы | Статус |
 |---|---|---|
-| 1.1 Требования | 5 | ✅ `docs/01_business_requirements.md` |
-| 1.2 Архитектура | 5 | ✅ `docs/02_architecture.md` + PNG `docs/architecture.png`, `docs/logic_flow.png` (генератор `scripts/render_diagrams.py`, см. §8) |
-| 1.3 Эксперименты и A/B | 5 | ✅ `docs/03_experiments_plan.md` |
-| 2.1 Загрузка + EDA + очистка | 10 | 🟡 конвейер `raw → cleaned → features` работает на реальных данных (541 909 строк), EDA-ноутбук — следующий шаг |
+| 1.1 Требования | 5 | ✅ бизнес- и ML-метрики, ФТ/НФТ и критерии приёмки — §1 |
+| 1.2 Архитектура | 5 | ✅ компоненты и потоки — §6–§8, диаграммы: `python -m scripts.render_diagrams` (PNG в `reports/diagrams/`) |
+| 1.3 Эксперименты и A/B | 5 | ✅ гипотезы H1–H5, дизайн валидации и ablation H1 — `python -m scripts.ablation_features` |
+| 2.1 Загрузка + EDA + очистка | 10 | 🟡 конвейер `raw → cleaned → features` работает на реальных данных (541 909 строк), терминальный профиль — `python -m scripts.eda_profile`; EDA-ноутбук — следующий шаг |
 | 2.2 Слои данных | 10 | ✅ DDL и функции: `sql/schema.sql`, `sql/layers.sql`, pandas-эквиваленты в `src/features/snapshot.py` |
-| 3.1–3.3 ML | 25 | 🟡 модель обучена и версионирована (`logreg`, PR-AUC 0.644 на out-of-time 2011-09-01; time-based валидация по 7 срезам), ноутбуки 01–04 — следующий шаг |
+| 3.1–3.3 ML | 25 | 🟡 модель обучена и версионирована (`logreg`, PR-AUC 0.644 на out-of-time 2011-09-01; time-based валидация по 7 срезам), ablation H1 воспроизводится командой `python -m scripts.ablation_features`, контрпример утечки (B-0/B-1/B-2, PR-AUC до 1.0000) — `python -m scripts.leak_experiment`; ноутбуки 01–04 — следующий шаг |
 | 4.1 Feature Store | 7 | ✅ offline (Postgres/SQLite) + online (Redis/файловый кэш), материализация, top-фичи в ответе API |
 | 4.2 Kafka | 8 | ✅ `streaming/` producer/consumer + DLQ + дедуп по `event_id`; e2e в Docker: 5 000 событий → 238 клиентов в `customer_realtime`, повторный прогон → 0 новых применений, `LAG = 0` |
 | 5.1 FastAPI | 7 | ✅ `/health`, `/model`, `/features/{id}`, `/predict`, `/predict/batch`, `/predictions/recent`, `/metrics` |
 | 5.2 Docker Compose | 8 | ✅ `api/Dockerfile`, `deployment/docker-compose.app.yml` (api, registry, materialize, kafka-init, producer, consumer) |
-| 6.1 Тесты | 5 | ✅ 54 теста зелёные, 3 пропущено (parity с Redis), покрытие 73.5 % (порог 60 % в `pyproject.toml`), включая сквозной тест локального пайплайна и тесты очистки online-хранилища |
-| 6.2 Документация и Git | 5 | 🟡 README, `docs/01–07` готовы, коммиты по этапам |
+| 6.1 Тесты | 5 | ✅ 94 теста: 90 зелёных, 4 пропущено (parity с Redis и Kafka-интеграция), покрытие 76.9 % (порог 60 % в `pyproject.toml`), включая сквозной тест локального пайплайна, тесты очистки online-хранилища и тесты экспорта CSV для отдельного контейнера обучения |
+| 6.2 Документация и Git | 5 | 🟡 README актуален, коммиты по этапам |
 
-## 7. Проверка на своих данных: полный стек в Docker
+## 6. Проверка на своих данных: полный стек в Docker
 
 Сценарий прогнан целиком на одной машине (Docker Desktop под Windows): инфраструктура,
 API и стриминг — в контейнерах, обучение — на хосте. Фактические числа ниже получены
@@ -184,7 +156,7 @@ curl.exe -s -X POST http://localhost:8000/predict `
 | Online store | 3 314 ключей `fs:cust:*` на дату 2011-09-01, TTL 30 дней; материализация удалила 24 ключа прошлых дат |
 | API | клиент 17850 → вероятность 0.667211 (`high`), 60 мс на первый запрос; `/predict/batch` — 3 клиента за 63 мс |
 | Kafka | producer 5 000 событий (3 764 msg/s), consumer: 3 000 применено + 2 000 дублей отсеяно, повторный прогон — 0 событий, `LAG = 0` по всем партициям |
-| Тесты | `ruff` без замечаний, `pytest` — 54 теста зелёные (3 пропущено), покрытие 73.5 % |
+| Тесты | `ruff` без замечаний, `pytest` — 90 зелёных из 94 (4 пропущено), покрытие 76.9 % |
 
 Адреса после запуска: API — <http://localhost:8000/docs>, Kafka UI — <http://localhost:8080>,
 Postgres — `localhost:5433`, Redis — `localhost:6379`.
@@ -194,10 +166,10 @@ Postgres — `localhost:5433`, Redis — `localhost:6379`.
 (`deployment/requirements-api.txt`) — иначе при загрузке модели появляется
 `InconsistentVersionWarning` и предсказания могут разойтись с хостом.
 
-## 8. Локальный режим без Docker (проверенный сценарий)
+## 7. Локальный режим без Docker (проверенный сценарий)
 
 Тот же код работает без Docker: SQLite `data/local.db` + файловый кэш
-`data/processed/feature_cache.json`, те же контракты API (подробности — `docs/07_local_mode.md`).
+`data/processed/feature_cache.json`, те же контракты API.
 
 ```powershell
 python -m src.data.load_raw
@@ -222,6 +194,45 @@ python -m scripts.demo            # smoke-демонстрация + reports/dem
 Полный отчёт демонстрации: `reports/demo_report.json` (health, метрики модели,
 предсказания с объяснениями, SLA-замер, журнал `ml.predictions`).
 
-Docker-путь (registry, API в контейнере, Kafka-стриминг) проверен отдельно — см. §7.
+Docker-путь (registry, API в контейнере, Kafka-стриминг) проверен отдельно — см. §6.
+
+## 8. Отдельный контейнер обучения (`D:\TRAIN_DOKER`)
+
+Для сценария «обучить модель по выгрузке витрины, без инфраструктуры» рядом с проектом
+собран автономный образ: ML-код проекта + CSV-выгрузка `features.ml_training_set`.
+Внутри нет PostgreSQL, Kafka, Redis и API — только обучение и печать метрик.
+
+```powershell
+# 1. Выгрузить витрину в CSV (из корня проекта)
+$env:DATABASE_URL='sqlite:///D:/final project/data/local.db'
+python -m scripts.export_training_csv --out D:\TRAIN_DOKER\data\ml_training_set.csv
+
+# 2. Собрать образ и обучить
+cd D:\TRAIN_DOKER
+.\run_train.bat                      # или: powershell -ExecutionPolicy Bypass -File .\run_train.ps1
+# вручную:
+docker build -t churn-train:local .
+docker run --rm -v "${PWD}\models:/app/models" -v "${PWD}\reports:/app/reports" churn-train:local
+```
+
+Контейнер читает CSV, подменяет `src.models.datasets.load_training_set` на этот датафрейм,
+обучает кандидатов (`lgbm`/`logreg`/`hgb`), фиксирует порог по валидационному снапшоту и печатает
+в консоль итоговую таблицу out-of-time метрик. Артефакты монтируются на хост:
+`models/<версия>.joblib`, `reports/metrics_<версия>.json`, `reports/pr_curve_<версия>.png`;
+реестр моделей в БД не используется (`register=False`). Параметры обучения: `--select`, `--test-date`,
+`--train-date`, `--folds`, `--csv` — подробности в `D:\TRAIN_DOKER\README.md`.
+
+Проверенный прогон на выгрузке из `features.ml_training_set` (18 266 строк, 7 дат, 34 признака):
+
+| Метрика (out-of-time `2011-09-01`) | Значение |
+|---|---|
+| PR-AUC / ROC-AUC | 0.644 / 0.746 |
+| Precision / Recall при пороге 0.6033 | 0.643 / 0.590 |
+| F1 / Brier | 0.615 / 0.203 |
+| Lift@10 % | 1.58 |
+| Размер теста | 3 314 клиентов, базовый отток 0.439 |
+
+Метрики совпадают с хост-прогоном (`python -m src.models.train`), т.е. образ воспроизводит
+обучение проекта один-в-один.
 
 

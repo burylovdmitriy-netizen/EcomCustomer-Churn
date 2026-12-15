@@ -1,11 +1,4 @@
-"""Online feature store: Redis в Docker-режиме, файловый кэш в локальном.
-
-Порядок чтения (деградация вместо отказа, НФТ-3):
-1. Redis `fs:cust:{id}` (основной путь; хэш, где есть только `rt_*`-поля consumer'а,
-   готовым не считается — offline-признаков в нём ещё нет);
-2. файловый кэш `data/processed/feature_cache.json` (локальный режим);
-3. `features.customer_snapshot` в БД (последняя дата) — если клиента нет в кэше.
-"""
+"Online feature store: Redis в Docker-режиме, файловый кэш в локальном."
 from __future__ import annotations
 
 import json
@@ -27,7 +20,6 @@ _cache: dict[str, Any] = {"mtime": None, "data": {}}
 
 
 def _port_open(host: str, port: int, timeout: float = 0.25) -> bool:
-    """Быстрая проверка доступности порта (не даёт API зависнуть без Redis)."""
     import socket
 
     try:
@@ -61,7 +53,7 @@ def redis_client() -> Any | None:
         client.ping()
         _redis_client = client
         log.info("redis available", extra={"extra_fields": {"host": settings.redis_host}})
-    except Exception as exc:  # noqa: BLE001 - отсутствие Redis штатно для локального режима
+    except Exception as exc:  # noqa: BLE001 
         _redis_client = None
         log.info("redis unavailable", extra={"extra_fields": {"reason": repr(exc)[:120]}})
     return _redis_client
@@ -77,7 +69,6 @@ def cache_file() -> Path:
 
 
 def _load_cache() -> dict[str, Any]:
-    """Читает файловый кэш с проверкой mtime (чтобы не парсить JSON на каждый запрос)."""
     path = cache_file()
     if not path.exists():
         return {}
@@ -96,12 +87,10 @@ def _from_redis(customer_id: int) -> dict[str, Any] | None:
         return None
     try:
         payload = client.hgetall(cache_key(customer_id))
-    except Exception as exc:  # noqa: BLE001 - сбой Redis не должен ронять API
+    except Exception as exc:  # noqa: BLE001 
         log.warning("redis read failed", extra={"extra_fields": {"error": repr(exc)[:120]}})
         return None
     if payload and "observation_date" not in payload:
-        # в хэше только realtime-зеркало consumer'а (`rt_*`) до материализации:
-        # offline-признаков нет, иначе модель получила бы нули вместо профиля клиента
         log.info(
             "redis payload without offline features",
             extra={"extra_fields": {"customer_id": customer_id}},
@@ -124,7 +113,7 @@ def _from_db(customer_id: int, observation_date: str | None = None) -> dict[str,
     params = {"cid": customer_id, "obs": observation_date}
     try:
         frame = read_df(query, params)
-    except Exception as exc:  # noqa: BLE001 - недоступная БД не должна ронять скоринг
+    except Exception as exc:  # noqa: BLE001 
         log.warning("db fallback failed", extra={"extra_fields": {"error": repr(exc)[:160]}})
         return None
     if frame.empty:
@@ -135,7 +124,6 @@ def _from_db(customer_id: int, observation_date: str | None = None) -> dict[str,
 
 
 def _add_derived_many(payloads: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Векторный вариант `_add_derived` для батча: один DataFrame на все строки."""
     if not payloads:
         return []
     row = pd.DataFrame([{column: p.get(column) for column in FEATURE_COLUMNS} for p in payloads])
@@ -156,11 +144,6 @@ def _add_derived_many(payloads: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _add_derived(payload: dict[str, Any]) -> dict[str, Any]:
-    """Добавляет производные признаки тем же кодом, что и при обучении.
-
-    Числовые значения приводятся к float: в Redis/JSON всё хранится строками,
-    а модель и объяснения ожидают числа.
-    """
     return _add_derived_many([payload])[0]
 
 

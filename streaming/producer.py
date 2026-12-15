@@ -1,16 +1,4 @@
-"""Producer: публикует события продаж из `cleaned.invoices` в `retail.invoices.v1`.
-
-Гарантии (docs/04_data_layers.md §6.2): `acks=all`, `enable.idempotence=true`,
-`retries=5`, `linger.ms=20`, `compression=snappy`. Ключ сообщения — `customer_id`,
-поэтому все события клиента попадают в одну партицию и агрегируются без гонок.
-
-Запуск:
-    python -m streaming.producer --limit 2000 --rate 200
-    python -m streaming.producer --limit 500 --local      # файловый журнал, без Kafka
-
-Если Kafka недоступен, producer пишет ошибки в лог и возвращает ненулевой код,
-но не «роняет» остальную систему: API от Kafka не зависит (NFR-3).
-"""
+"Producer: публикует события продаж из `cleaned.invoices` в `retail.invoices.v1`."
 from __future__ import annotations
 
 import argparse
@@ -59,13 +47,7 @@ def producer_config(bootstrap: str | None = None, compression: str = "snappy") -
 
 
 def load_events(limit: int = 2000, offset: int = 0) -> list[InvoiceEvent]:
-    """Читает строки `cleaned.invoices` и строит события.
-
-    Порядок — по натуральному ключу (`invoice_date`, `invoice_no`, `stock_code`,
-    `row_hash`). Surrogate `invoice_id` есть только в PostgreSQL-схеме: локальный
-    SQLite создаётся pandas'ом, поэтому опираться на него нельзя. `row_hash`
-    уникален (UNIQUE в DDL) -> порядок детерминирован, пагинация `--offset` стабильна.
-    """
+    "Читает строки `cleaned.invoices` и строит события."
     query = (
         "SELECT invoice_no, stock_code, description, quantity, invoice_date, "
         f"unit_price, customer_id, country, line_amount FROM {table('cleaned', 'invoices')} "
@@ -84,7 +66,7 @@ class KafkaSink:
         topic: str | None = None,
         compression: str = "snappy",
     ) -> None:
-        from confluent_kafka import Producer  # локальный импорт: модуль живёт и без Kafka
+        from confluent_kafka import Producer
 
         self.topic = topic or settings.kafka_topic_invoices
         self.stats = DeliveryStats()
@@ -102,8 +84,6 @@ class KafkaSink:
                 self._producer.poll(0)
                 return
             except BufferError:
-                # локальная очередь librdkafka переполнена (builtin BufferError, не
-                # confluent_kafka.BufferError) — обслуживаем колбэки и пробуем снова
                 self._producer.poll(0.5)
 
     def _on_delivery(self, err: Any, msg: Any) -> None:
@@ -201,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         sink = KafkaSink(args.bootstrap, args.topic)
         details = send_events(events, sink, args.rate)
-    except Exception as exc:  # noqa: BLE001 - Kafka может быть выключен: деградируем
+    except Exception as exc:  # noqa: BLE001 
         log.error("kafka unavailable", extra={"extra_fields": {"error": repr(exc)[:200]}})
         print(json.dumps({"error": "kafka unavailable", "detail": repr(exc)[:300]}, ensure_ascii=False))
         return 2

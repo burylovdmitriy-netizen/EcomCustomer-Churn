@@ -1,7 +1,4 @@
-"""Реестр версий моделей: `ml.model_versions` + артефакты joblib.
-
-Инвариант: ровно одна активная версия (`is_active = true`), её и берёт API.
-"""
+"Реестр версий моделей: `ml.model_versions` + артефакты joblib."
 from __future__ import annotations
 
 import json
@@ -71,12 +68,7 @@ def register(
     observation_date_test: str | None = None,
     trained_at: str | None = None,
 ) -> None:
-    """Пишет/обновляет запись о версии (идемпотентно по model_version).
-
-    `trained_at` берётся из артефакта, если передан; иначе при вставке — текущее
-    время. При повторной синхронизации уже известной версии время обучения не
-    подменяется на «сейчас» (иначе история версий теряет порядок).
-    """
+    "Пишет/обновляет запись о версии (идемпотентно по model_version)."
     ensure_schema()
     exists = fetch_one(
         f"SELECT model_version FROM {table('ml', 'model_versions')} WHERE model_version = :v",
@@ -140,7 +132,7 @@ def get_active_version() -> str | None:
         row = fetch_one(
             f"SELECT model_version FROM {table('ml', 'model_versions')} WHERE is_active"
         )
-    except Exception:  # noqa: BLE001 - БД может быть ещё не создана
+    except Exception:  # noqa: BLE001 
         return None
     if row is None:
         row = fetch_one(
